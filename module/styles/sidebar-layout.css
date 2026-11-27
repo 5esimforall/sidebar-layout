@@ -1,0 +1,194 @@
+#sidebar .sidebar-layout-group-button {
+  position: relative;
+  cursor: var(--cursor-pointer);
+}
+
+#sidebar .sidebar-layout-group-button::after {
+  content: "";
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  border: 3px solid transparent;
+  border-right-color: currentColor;
+  border-bottom-color: currentColor;
+  pointer-events: none;
+}
+
+#sidebar-content > .sidebar-layout-substrip {
+  display: none;
+  flex: none;
+  width: var(--sidebar-width);
+  box-sizing: border-box;
+  flex-direction: row;
+  gap: 4px;
+  margin: 0;
+  padding: 6px 8px;
+  background: var(--sidebar-background, var(--color-cool-5-90));
+  border-top-left-radius: 5px;
+  list-style: none;
+  overflow: auto hidden;
+  pointer-events: auto;
+}
+
+#sidebar-content > .sidebar-layout-substrip.active {
+  display: flex;
+}
+
+#sidebar-content:not(.expanded) > .sidebar-layout-substrip {
+  visibility: hidden;
+}
+
+#sidebar-content:has(> .sidebar-layout-substrip.active) > .tab.active {
+  border-top-left-radius: 0;
+}
+
+#sidebar .sidebar-layout-hidden,
+#sidebar .sidebar-layout-hidden * {
+  display: none !important;
+}
+
+#sidebar-layout-editor .window-content {
+  padding: 0;
+  overflow: hidden;
+}
+
+#sidebar-layout-editor .sl-editor {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+#sidebar-layout-editor .sl-toolbar,
+#sidebar-layout-editor .sl-footer {
+  flex: none;
+  padding: 8px 12px;
+}
+
+#sidebar-layout-editor .sl-toolbar {
+  border-bottom: 1px solid var(--color-border-light-tertiary, currentColor);
+}
+
+#sidebar-layout-editor .sl-toolbar,
+#sidebar-layout-editor .sl-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#sidebar-layout-editor .sl-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(155px, 1fr);
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  align-content: start;
+}
+
+#sidebar-layout-editor h2 {
+  margin: 0 0 6px;
+  font-size: var(--font-size-16);
+}
+
+#sidebar-layout-editor :is(.sl-slots, .sl-members, .sl-catalog) {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+#sidebar-layout-editor .sl-slot {
+  border: 1px solid var(--color-border-light-tertiary, currentColor);
+  border-radius: 4px;
+  padding: 5px;
+}
+
+#sidebar-layout-editor .sl-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+#sidebar-layout-editor .sl-name {
+  flex: 1 1 62px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#sidebar-layout-editor .sl-kind,
+#sidebar-layout-editor .sl-empty,
+#sidebar-layout-editor .sl-status {
+  font-size: var(--font-size-12);
+  color: var(--color-text-secondary, inherit);
+}
+
+#sidebar-layout-editor .sl-members {
+  margin: 6px 0 0 10px;
+  padding-left: 8px;
+  border-left: 1px solid var(--color-border-light-tertiary, currentColor);
+}
+
+#sidebar-layout-editor .sl-group-fields {
+  display: grid;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+#sidebar-layout-editor .sl-presets,
+#sidebar-layout-editor .sl-add-member {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+#sidebar-layout-editor .sl-add-member select {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+#sidebar-layout-editor button {
+  width: auto;
+  min-width: 0;
+  --button-size: 1.625rem;
+  padding-inline: 6px;
+}
+
+#sidebar-layout-editor .sl-icon-button {
+  width: var(--button-size);
+  padding-inline: 0;
+}
+
+#sidebar-layout-editor .sl-presets [aria-pressed="true"] {
+  outline: 1px solid currentColor;
+  outline-offset: -2px;
+}
+
+#sidebar-layout-editor [data-focus-key]:focus-visible {
+  outline: 2px solid var(--color-focus-outline, currentColor);
+  outline-offset: 1px;
+}
+
+#sidebar-layout-editor .sl-library section + section {
+  margin-top: 12px;
+}
+
+#sidebar-layout-editor .sl-footer {
+  border-top: 1px solid var(--color-border-light-tertiary, currentColor);
+}
+
+#sidebar-layout-editor .sl-status {
+  margin-bottom: 6px;
+}
+
+@container (max-width: 520px) {
+  #sidebar-layout-editor .sl-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
