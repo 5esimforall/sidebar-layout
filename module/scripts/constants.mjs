@@ -1,3 +1,4 @@
+// @ts-check
 export const MODULE_ID = "sidebar-layout";
 
 export const SETTINGS = Object.freeze({
@@ -13,4 +14,4 @@ export const HOOKS = Object.freeze({
   LAYOUT_APPLIED: "sidebarLayoutApplied"
 });
 
-export const SETTINGS_TAB_KEY = "tab:settings";
+export const SETTINGS_TAB_KEY = /** @type {const} */ ("tab:settings");

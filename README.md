@@ -24,7 +24,7 @@ npm test
 npm run check
 ```
 
-`npm test` 运行纯逻辑测试与 jsdom 夹具；`npm run check` 检查中英本地化键覆盖、键集一致性和脚本语法。
+`npm test` 运行纯逻辑测试与 jsdom 夹具；`npm run check` 检查中英本地化键覆盖、键集一致性、脚本语法与 `tsc --noEmit` 类型检查。
 
 界面变更在隔离的 Foundry V13 实例中验证。从工作区根目录运行下列命令，把 `my-test-world` 换成测试世界 id。启动器将 `module/` 链接到隔离数据目录，并使用独立的世界副本和端口。
 
