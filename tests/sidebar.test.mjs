@@ -204,10 +204,14 @@ test("group buttons activate the last-used tab, toggle the sidebar and pop out t
   });
   render();
   const button = groupButton(root, "g1");
+  const g1Strip = strip(root, "g1");
   assert.equal(button.tagName, "BUTTON");
   assert.equal(button.hasAttribute("data-action"), false);
   assert.equal(button.getAttribute("aria-label"), "Workspace");
+  assert.equal(button.dataset.memberCount, "2");
+  assert.equal(button.getAttribute("data-tooltip"), "Workspace · actors / items");
   assert.equal(button.getAttribute("aria-pressed"), "false");
+  assert.equal(g1Strip.dataset.activeLabel, undefined);
 
   const contextMenu = () => button.dispatchEvent(new root.ownerDocument.defaultView.MouseEvent("contextmenu", {button: 2, bubbles: true, cancelable: true}));
   assert.equal(contextMenu(), false);
@@ -217,6 +221,7 @@ test("group buttons activate the last-used tab, toggle the sidebar and pop out t
   assert.equal(sidebar.expanded, true);
   assert.equal(sidebar.tabGroups.primary, "items");
   assert.equal(button.getAttribute("aria-pressed"), "true");
+  assert.equal(g1Strip.dataset.activeLabel, "Workspace · items");
   button.click();
   assert.equal(sidebar.expanded, false);
   button.click();
@@ -228,6 +233,7 @@ test("group buttons activate the last-used tab, toggle the sidebar and pop out t
   // The moved child still uses Foundry's delegated click path.
   native.get("actors").click();
   assert.equal(sidebar.tabGroups.primary, "actors");
+  assert.equal(g1Strip.dataset.activeLabel, "Workspace · actors");
   assert.equal(contextMenu(), false);
   assert.deepEqual(calls.popout, ["items", "actors"]);
   native.get("items").click();
@@ -254,12 +260,19 @@ test("a stale remembered member falls back, and only the active group's direct c
   groupButton(root, "g1").click();
   assert.deepEqual(calls.activate, ["actors"]);
   assert.deepEqual(strips.map(node => node.classList.contains("active")), [true, false]);
+  assert.equal(strips[0].dataset.activeLabel, "Workspace · actors");
+  assert.equal(strips[1].dataset.activeLabel, undefined);
+  assert.equal(groupButton(root, "g1").dataset.memberCount, "1");
   groupButton(root, "g2").click();
   assert.deepEqual(strips.map(node => node.classList.contains("active")), [false, true]);
+  assert.equal(strips[0].dataset.activeLabel, undefined);
+  assert.equal(strips[1].dataset.activeLabel, "Workspace · items");
   assert.equal(groupButton(root, "g1").getAttribute("aria-pressed"), "false");
   assert.equal(groupButton(root, "g2").getAttribute("aria-pressed"), "true");
   sidebar.changeTab("settings", "primary");
   assert.equal(content.querySelector(".sidebar-layout-substrip.active"), null);
+  assert.equal(strips[0].dataset.activeLabel, undefined);
+  assert.equal(strips[1].dataset.activeLabel, undefined);
 });
 
 test("chat keeps the native notification-pip adjacency and group pip follows mutation and rebuild", async t => {

@@ -190,6 +190,11 @@ export class SidebarController {
     li.dataset.groupId = slot.id;
     const button = this.#control(slot.label, slot.icon);
     button.classList.add("sidebar-layout-group-button");
+    button.dataset.memberCount = String(slot.members.length);
+    const memberLabels = slot.members.map(id => this.#tabs.get(id)?.label ?? id);
+    if (slot.members.length > 1 || (memberLabels[0] && memberLabels[0] !== slot.label)) {
+      button.setAttribute("data-tooltip", `${slot.label} · ${memberLabels.join(" / ")}`);
+    }
     const pip = this.#root.ownerDocument.createElement("div");
     pip.className = "notification-pip";
     li.append(button, pip);
@@ -278,11 +283,19 @@ export class SidebarController {
   sync() {
     if (!this.#sidebar) return;
     const current = this.#sidebar.tabGroups.primary;
+    const activeLabel = this.#tabs.get(current)?.label ?? "";
     for (const {slot, strip, button, pip} of this.#groups.values()) {
       const active = slot.members.includes(current);
       button.classList.toggle("active", active);
       button.setAttribute("aria-pressed", String(active));
       strip.classList.toggle("active", active);
+      if (active) {
+        strip.dataset.activeLabel = activeLabel && activeLabel !== slot.label
+          ? `${slot.label} · ${activeLabel}`
+          : (activeLabel || slot.label);
+      } else {
+        delete strip.dataset.activeLabel;
+      }
       this.#syncPip(strip, pip);
     }
   }

@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  addAction, addToGroup, createGroup, dissolveGroup, hideTab, moveMember, moveMemberTo, moveSlot, moveSlotTo,
-  normalizeLayout, placeUnplacedTabs, removeAction, removeFromGroup, renameGroup, resolveLayout, retainUnavailable,
-  selectLayout, setGroupIcon, showTab, toExplicit
+  addAction, addToGroup, createGroup, dissolveGroup, hideTab, hideTabs, insertActionAt, insertHiddenTabAt,
+  moveMember, moveMemberTo, moveSlot, moveSlotTo, normalizeLayout, placeUnplacedTabs, removeAction,
+  removeFromGroup, renameGroup, resolveLayout, retainUnavailable, selectLayout, setGroupIcon, showTab, toExplicit
 } from "../module/scripts/layout.mjs";
 
 const layout = (slots = [], hidden = []) => ({version: 1, slots, hidden});
@@ -254,4 +254,37 @@ test("saving an edited projection retains unavailable entries and memberships; a
   assert.deepEqual(retainUnavailable(dissolveGroup(draft, "g1"), stored, catalog), layout([
     tab("chat"), tab("actors"), tab("scenes"), group("g2", ["macros"]), action("core.world"), tab("settings")
   ], ["tab:slowinsert"]));
+});
+
+test("insertActionAt and insertHiddenTabAt place entries at clamped indices without mutating the draft", () => {
+  const draft = freeze(layout([tab("chat"), group("g1", ["actors"]), tab("settings")], ["tab:items", "tab:cards"]));
+  assert.deepEqual(insertActionAt(draft, "action:core.modules", 1), layout([
+    tab("chat"), action("core.modules"), group("g1", ["actors"]), tab("settings")
+  ], ["tab:items", "tab:cards"]));
+  assert.deepEqual(insertActionAt(draft, "action:core.modules", -4).slots[0], action("core.modules"));
+  assert.deepEqual(insertActionAt(draft, "action:core.modules", 99).slots.at(-1), action("core.modules"));
+  assert.deepEqual(insertActionAt(draft, "action:core.modules", Number.NaN).slots.at(-1), action("core.modules"));
+  const duplicateAction = insertActionAt(draft, "action:core.modules", 0);
+  assert.equal(insertActionAt(duplicateAction, "action:core.modules", 2), duplicateAction);
+  assert.equal(insertActionAt(draft, "tab:items", 0), draft);
+  assert.equal(insertActionAt(draft, "action:<bad>", 0), draft);
+
+  assert.deepEqual(insertHiddenTabAt(draft, "tab:cards", 0), layout([
+    tab("cards"), tab("chat"), group("g1", ["actors"]), tab("settings")
+  ], ["tab:items"]));
+  assert.deepEqual(insertHiddenTabAt(draft, "tab:items", 99), layout([
+    tab("chat"), group("g1", ["actors"]), tab("settings"), tab("items")
+  ], ["tab:cards"]));
+  assert.deepEqual(insertHiddenTabAt(draft, "tab:items", -2).slots[0], tab("items"));
+  assert.equal(insertHiddenTabAt(draft, "tab:chat", 0), draft);
+  assert.equal(insertHiddenTabAt(draft, "action:core.modules", 0), draft);
+});
+
+test("hideTabs hides multiple tabs while keeping settings protected", () => {
+  const draft = freeze(layout([tab("chat"), group("g1", ["actors", "items"]), tab("cards"), tab("settings")]));
+  assert.deepEqual(hideTabs(draft, ["tab:chat", "tab:chat", "tab:settings", "tab:actors"]), layout([
+    group("g1", ["items"]), tab("cards"), tab("settings")
+  ], ["tab:chat", "tab:actors"]));
+  assert.deepEqual(hideTabs(draft, ["tab:settings"]), {draft, error: "settingsRequired"});
+  assert.equal(hideTabs(draft, ["tab:missing", "action:core.modules"]), draft);
 });

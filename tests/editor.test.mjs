@@ -203,17 +203,25 @@ function input(app, key, value, type = "change") {
 
 function drag(app, from, to) {
   const doc = app.element.ownerDocument;
-  const row = key => app.element.querySelector(`[data-slot-key="${key}"], [data-member-key="${key}"]`);
+  const resolveNode = selectorOrKey => app.element.querySelector(
+    selectorOrKey.startsWith("[")
+      ? selectorOrKey
+      : `[data-slot-key="${selectorOrKey}"], [data-member-key="${selectorOrKey}"], [data-hidden-key="${selectorOrKey}"], [data-action-key="${selectorOrKey}"]`
+  );
   const dataTransfer = {setData(type, value) { this[type] = value; }};
   const fire = (node, type) => {
     const event = new doc.defaultView.Event(type, {bubbles: true, cancelable: true});
     Object.defineProperty(event, "dataTransfer", {value: dataTransfer});
     return node.dispatchEvent(event);
   };
-  fire(row(from), "dragstart");
-  assert.equal(dataTransfer["text/plain"], from);
-  assert.equal(fire(row(to), "dragover"), false);
-  assert.equal(fire(row(to), "drop"), false);
+  const fromNode = resolveNode(from);
+  const toNode = resolveNode(to);
+  assert.ok(fromNode, `Expected drag source ${from}`);
+  assert.ok(toNode, `Expected drop target ${to}`);
+  fire(fromNode, "dragstart");
+  assert.equal(dataTransfer["text/plain"], fromNode.dataset.memberKey ?? fromNode.dataset.slotKey ?? fromNode.dataset.hiddenKey ?? fromNode.dataset.actionKey);
+  assert.equal(fire(toNode, "dragover"), false);
+  assert.equal(fire(toNode, "drop"), false);
 }
 
 test("init registers setting scopes, an unrestricted menu, an unbound shortcut and the public API", async t => {
@@ -231,7 +239,8 @@ test("init registers setting scopes, an unrestricted menu, an unbound shortcut a
   const app = await api.openEditor();
   assert.equal(app.element.id, "sidebar-layout-editor");
   assert.equal(app.options.window.resizable, true);
-  assert.equal(app.options.position.width, 640);
+  assert.equal(app.options.position.width, 820);
+  assert.equal(app.options.position.height, 660);
   assert.equal(app.rendered, true);
   assert.equal(currentFocus(app), "restore-native");
 });
@@ -309,7 +318,10 @@ test("buttons create, rename, reorder, add and move members, set icons and disso
   assert.deepEqual(members(app, "g1"), ["tab:actors", "tab:items"]);
   assert.equal(currentFocus(app), "group-label:group:g1");
   assert.equal(groupLabel(root), "actors");
-  assert.equal(app.element.querySelectorAll(".sl-presets button").length, 12);
+  assert.equal(app.element.querySelector(".sl-icon-drawer"), null);
+
+  await click(app, "toggle-icon-picker:group:g1");
+  assert.equal(app.element.querySelectorAll(".sl-presets button").length, 20);
 
   const name = input(app, "group-label:group:g1", "  Tools  ", "input");
   assert.equal(groupLabel(root), "Tools");
@@ -321,6 +333,7 @@ test("buttons create, rename, reorder, add and move members, set icons and disso
   assert.equal(groupLabel(root), "Tools");
   await click(app, "preset-9:group:g1");
   assert.equal(root.querySelector(".sidebar-layout-group-button").classList.contains("fa-cube"), true);
+  assert.equal(control(app, "reset-icon:group:g1").disabled, false);
   input(app, "group-icon:group:g1", "invalid<class");
   assert.equal(control(app, "group-icon:group:g1").value, "");
   assert.equal(root.querySelector(".sidebar-layout-group-button").classList.contains("fa-actors"), true);
@@ -328,9 +341,8 @@ test("buttons create, rename, reorder, add and move members, set icons and disso
   await click(app, "move-up:tab:items");
   assert.deepEqual(members(app, "g1"), ["tab:items", "tab:actors"]);
   assert.equal(root.querySelector(".sidebar-layout-group-button").classList.contains("fa-items"), true);
-  assert.equal(control(app, "add-member:group:g1").disabled, true);
-  input(app, "choose-member:group:g1", "tab:settings");
-  await click(app, "add-member:group:g1");
+  await click(app, "toggle-add-member:group:g1");
+  await click(app, "quick-add-member:group:g1:tab:settings");
   assert.deepEqual(members(app, "g1"), ["tab:items", "tab:actors", "tab:settings"]);
   assert.equal(control(app, "hide:tab:settings").disabled, true);
   await click(app, "remove-member:tab:actors");
@@ -472,4 +484,143 @@ test("failed writes keep the unsaved preview and notify; a later close restores 
   assert.equal(root.querySelector('[data-sidebar-layout="hidden"] [data-tab="cards"]')?.dataset.tab, "cards");
   await app.close();
   assert.deepEqual(main(root), ["chat", "actors", "items", "cards", "settings", "toggle"]);
+});
+
+test("undo and redo restore draft edits, native restores, and keyboard shortcuts", async t => {
+  const {open, root, dom} = fixture(t);
+  const app = await open();
+  assert.equal(control(app, "undo").disabled, true);
+  assert.equal(control(app, "redo").disabled, true);
+
+  await click(app, "hide:tab:cards");
+  assert.equal(control(app, "undo").disabled, false);
+  assert.deepEqual(ordered(app), ["tab:chat", "tab:actors", "tab:items", "tab:settings"]);
+
+  await click(app, "restore-native");
+  assert.deepEqual(ordered(app), ["tab:chat", "tab:actors", "tab:items", "tab:cards", "tab:settings"]);
+
+  await click(app, "undo");
+  assert.deepEqual(ordered(app), ["tab:chat", "tab:actors", "tab:items", "tab:settings"]);
+  assert.equal(control(app, "redo").disabled, false);
+
+  await click(app, "redo");
+  assert.deepEqual(ordered(app), ["tab:chat", "tab:actors", "tab:items", "tab:cards", "tab:settings"]);
+
+  control(app, "redo").focus();
+  const shell = app.element.querySelector(".sl-editor");
+  shell.dispatchEvent(new dom.window.KeyboardEvent("keydown", {key: "z", ctrlKey: true, bubbles: true, cancelable: true}));
+  await nextTurn();
+  assert.deepEqual(ordered(app), ["tab:chat", "tab:actors", "tab:items", "tab:settings"]);
+  assert.deepEqual(main(root), ["chat", "actors", "items", "settings", "toggle"]);
+
+  shell.dispatchEvent(new dom.window.KeyboardEvent("keydown", {key: "Z", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true}));
+  await nextTurn();
+  assert.deepEqual(ordered(app), ["tab:chat", "tab:actors", "tab:items", "tab:cards", "tab:settings"]);
+});
+
+test("contextual selection bar batches hides while respecting locked settings tab", async t => {
+  const {open} = fixture(t);
+  const app = await open();
+  assert.equal(app.element.querySelector(".sl-selection-bar"), null);
+
+  await click(app, "select:tab:settings");
+  assert.ok(app.element.querySelector(".sl-selection-bar"));
+  assert.equal(control(app, "batch-hide").disabled, true);
+
+  await click(app, "select:tab:items");
+  await click(app, "select:tab:cards");
+  assert.equal(control(app, "batch-hide").disabled, false);
+  await click(app, "batch-hide");
+
+  assert.deepEqual(ordered(app), ["tab:chat", "tab:actors", "tab:settings"]);
+  assert.ok(control(app, "show:tab:items"));
+  assert.ok(control(app, "show:tab:cards"));
+  assert.equal(app.element.querySelector(".sl-selection-bar"), null);
+});
+
+test("library filters hidden tabs and categorizes external module actions separately from core actions", async t => {
+  const {open, api} = fixture(t, {
+    user: layout([tab("chat"), tab("settings")], ["tab:actors", "tab:items"])
+  });
+  api.registerAction({
+    id: "event-trace.open",
+    label: "Event Trace",
+    icon: "fa-solid fa-clock-rotate-left",
+    onClick: () => {}
+  });
+  const app = await open();
+
+  const subheads = [...app.element.querySelectorAll(".sl-lib-subhead")].map(el => el.textContent);
+  assert.deepEqual(subheads, ["Module Actions", "Core Settings"]);
+
+  const search = input(app, "library-search", "trace", "input");
+  assert.equal(app.element.ownerDocument.activeElement, search);
+  assert.equal(control(app, "add-action:action:event-trace.open") !== null, true);
+  assert.equal(control(app, "add-action:action:core.configure"), null);
+  assert.equal(control(app, "show:tab:actors"), null);
+
+  await click(app, "clear-library-search");
+  assert.equal(search.value, "");
+  assert.ok(control(app, "show:tab:actors"));
+  assert.ok(control(app, "add-action:action:core.configure"));
+});
+
+test("dragging from library or to hide/end zones works and warns when dragging settings to hide", async t => {
+  const {open, notifications} = fixture(t, {
+    user: layout([tab("chat"), group("g1", ["actors"]), tab("settings")], ["tab:items"])
+  });
+  const app = await open();
+
+  drag(app, "tab:items", "tab:chat");
+  await nextTurn();
+  assert.deepEqual(ordered(app), ["tab:items", "tab:chat", "group:g1", "tab:cards", "tab:settings"]);
+
+  drag(app, "action:core.modules", '[data-drop-zone="slots-end"]');
+  await nextTurn();
+  assert.deepEqual(ordered(app), ["tab:items", "tab:chat", "group:g1", "tab:cards", "tab:settings", "action:core.modules"]);
+
+  drag(app, "tab:chat", '[data-drop-zone="hide"]');
+  await nextTurn();
+  assert.deepEqual(ordered(app), ["tab:items", "group:g1", "tab:cards", "tab:settings", "action:core.modules"]);
+  assert.ok(control(app, "show:tab:chat"));
+
+  drag(app, "tab:settings", '[data-drop-zone="hide"]');
+  await nextTurn();
+  assert.equal(notifications.at(-1)?.kind, "warn");
+  assert.ok(ordered(app).includes("tab:settings"));
+});
+
+test("preview rail highlights slots and Escape closes open pickers before closing the editor", async t => {
+  const {open, dom} = fixture(t, {
+    user: layout([tab("chat"), group("g1", ["actors"], "Party"), tab("settings")])
+  });
+  const app = await open();
+
+  const previewBtn = app.element.querySelector('.sl-preview-btn[data-preview-key="group:g1"]');
+  assert.ok(previewBtn);
+  previewBtn.click();
+  assert.equal(app.element.querySelector('[data-slot-key="group:g1"]').classList.contains("is-highlighted"), true);
+  assert.equal(currentFocus(app), "group-label:group:g1");
+
+  await click(app, "toggle-icon-picker:group:g1");
+  assert.ok(app.element.querySelector(".sl-icon-drawer"));
+
+  const escEvent = () => new dom.window.KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true});
+  control(app, "preset-0:group:g1").dispatchEvent(escEvent());
+  await nextTurn();
+  assert.equal(app.rendered, true);
+  assert.equal(app.element.querySelector(".sl-icon-drawer"), null);
+  assert.equal(currentFocus(app), "toggle-icon-picker:group:g1");
+
+  await click(app, "toggle-add-member:group:g1");
+  assert.ok(app.element.querySelector(".sl-member-chips"));
+  control(app, "quick-add-member:group:g1:tab:chat").dispatchEvent(escEvent());
+  await nextTurn();
+  assert.equal(app.rendered, true);
+  assert.equal(app.element.querySelector(".sl-member-chips"), null);
+  assert.equal(currentFocus(app), "toggle-add-member:group:g1");
+
+  control(app, "toggle-add-member:group:g1").dispatchEvent(escEvent());
+  await nextTurn();
+  assert.equal(app.rendered, false);
 });

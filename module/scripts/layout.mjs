@@ -403,6 +403,30 @@ export function showTab(draft, key) {
 }
 
 /**
+ * Clamp an insertion index into `0..length`, defaulting non-integers to `length`.
+ * @param {number} index
+ * @param {number} length
+ * @returns {number}
+ */
+function clampInsertIndex(index, length) {
+  return Number.isInteger(index) ? Math.max(0, Math.min(length, index)) : length;
+}
+
+/**
+ * Insert a hidden tab directly into `slots` at a clamped index.
+ * @param {ExplicitLayout} draft
+ * @param {string} key
+ * @param {number} [index]
+ * @returns {ExplicitLayout}
+ */
+export function insertHiddenTabAt(draft, key, index = draft.slots.length) {
+  if (!isTabKey(key) || !draft.hidden.includes(key)) return draft;
+  const slots = [...draft.slots];
+  slots.splice(clampInsertIndex(index, slots.length), 0, entry(key));
+  return {...draft, slots, hidden: draft.hidden.filter(tab => tab !== key)};
+}
+
+/**
  * @param {ExplicitLayout} draft
  * @param {string} key
  * @returns {ExplicitLayout}
@@ -410,6 +434,40 @@ export function showTab(draft, key) {
 export function addAction(draft, key) {
   if (!isActionKey(key) || draft.slots.some(slot => slot.kind === "entry" && slot.key === key)) return draft;
   return {...draft, slots: [...draft.slots, entry(key)]};
+}
+
+/**
+ * Insert an available action into `slots` at a clamped index.
+ * @param {ExplicitLayout} draft
+ * @param {string} key
+ * @param {number} [index]
+ * @returns {ExplicitLayout}
+ */
+export function insertActionAt(draft, key, index = draft.slots.length) {
+  if (!isActionKey(key) || draft.slots.some(slot => slot.kind === "entry" && slot.key === key)) return draft;
+  const slots = [...draft.slots];
+  slots.splice(clampInsertIndex(index, slots.length), 0, entry(key));
+  return {...draft, slots};
+}
+
+/**
+ * Hide multiple tabs at once while guarding the Settings tab invariant.
+ * @param {ExplicitLayout} draft
+ * @param {Iterable<string>} keys
+ * @returns {ExplicitLayout | LayoutErrorResult}
+ */
+export function hideTabs(draft, keys) {
+  let next = draft;
+  let sawSettings = false;
+  for (const key of new Set(keys ?? [])) {
+    if (key === SETTINGS_TAB_KEY) {
+      sawSettings = true;
+      continue;
+    }
+    const result = hideTab(next, key);
+    if (!("error" in result)) next = result;
+  }
+  return next === draft && sawSettings ? {draft, error: "settingsRequired"} : next;
 }
 
 /**

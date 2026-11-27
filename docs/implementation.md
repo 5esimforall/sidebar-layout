@@ -45,7 +45,7 @@ projects/sidebar-layout/
     package.mjs  check-lang.mjs
 ```
 
-`module.json`：id `sidebar-layout`，标题 `Sidebar Layout · 侧栏布局`，版本 `0.1.0`，
+`module.json`：id `sidebar-layout`，标题 `Sidebar Layout · 侧栏布局`，版本 `0.2.0`，
 兼容 `minimum 13 / verified 13.351 / maximum 13`，
 语言映射沿用 Mod Manager 的写法（`en`，以及 `cn`、`zh`、`zh-CN`、`zh-Hans` 指向 `lang/cn.json`）。
 本地化键前缀为 `SIDEBARLAYOUT.`。
@@ -134,9 +134,9 @@ projects/sidebar-layout/
 | `moveSlot(draft, index, delta)` | 主侧栏槽位上移或下移，越界时不变 |
 | `moveMember(draft, groupId, index, delta)` | 组内成员上移或下移 |
 | `moveSlotTo(draft, from, to)` | 拖放用，移动到目标索引之前 |
-| `hideTab(draft, key)` | 从槽位或分组中移除并加入 `hidden`；`tab:settings` 返回错误 `settingsRequired` |
-| `showTab(draft, key)` | 从 `hidden` 移除，按未安置规则回到原生位置（解析时完成） |
-| `addAction(draft, key)` / `removeAction(draft, key)` | 动作追加到末尾或移除 |
+| `hideTab(draft, key)` / `hideTabs(draft, keys)` | 从槽位或分组中移除并加入 `hidden`；`tab:settings` 返回错误 `settingsRequired`（批量时仅跳过该项，仅剩设置项时返回错误） |
+| `showTab(draft, key)` / `insertHiddenTabAt(draft, key, index)` | 从 `hidden` 移除，回到原生锚定位置或插入到指定槽位索引 |
+| `addAction(draft, key)` / `insertActionAt(draft, key, index)` / `removeAction(draft, key)` | 动作追加到末尾、插入指定索引或移除 |
 | `createGroup(draft, keys, {label, icon})` | 至少 1 个标签；只接受主侧栏上的 `tab:` 槽位，否则返回错误 `groupTabsOnly`；分组放在所选槽位中最靠前的位置，成员按当前槽位顺序排列；新 `id` 为 `g` 加递增数字，保证唯一 |
 | `addToGroup(draft, groupId, key)` | 标签从原位置移入分组末尾；动作返回 `groupTabsOnly` |
 | `removeFromGroup(draft, groupId, key)` | 成员移到分组槽位之后；分组空后删除 |
@@ -230,36 +230,37 @@ projects/sidebar-layout/
 ## 8. 布局编辑器（`editor.mjs`）
 
 `LayoutEditor` 继承 `ApplicationV2`，与 Mod Manager 一致，自行实现 `_renderHTML` / `_replaceHTML` 构建 DOM，不使用 Handlebars 模板，便于 jsdom 测试。
-窗口 id `sidebar-layout-editor`，单例；默认宽约 640px，可调整尺寸。
+窗口 id `sidebar-layout-editor`，挂入类 `sidebar-layout-app`，单例；默认尺寸 `820×660`，可调整尺寸。
 
 ### 结构
 
-- **工具栏**：“合并为分组”（选中至少 1 个主侧栏标签时可用）、“恢复原生布局”。
-- **左栏“侧栏”**：槽位列表，每行包含选择框（仅主侧栏标签）、图标、名称、类型标记（标签、动作、分组），以及上移、下移按钮。
-  - 标签行：“收起”按钮；设置标签的“收起”按钮禁用，提示说明原因。
-  - 动作行：“移除”按钮。
-  - 分组行：可编辑名称输入框、图标输入框（Font Awesome 类名）与 12 个预设图标按钮、“解散”按钮；下方缩进列出成员，每个成员有上移、下移、“移出分组”、“收起”按钮。使用标签选择框和“加入分组”按钮可替代拖入操作。
-- **右栏**：“已收起的标签”列表（每项“显示”按钮）；“可添加的动作”列表（每项“添加”按钮），只列出当前可用且未放置的动作。
-- **页脚**：当前生效来源说明（我的布局、世界默认、原生）；按钮“保存为我的布局”“跟随世界默认”（清除个人布局）、“设为世界默认”（仅 GM）、“取消”。
+- **顶部命令栏**：左侧实时预览状态徽章与槽位/分组/收起统计；右侧撤销（`Ctrl+Z`）、重做（`Ctrl+Shift+Z`/`Ctrl+Y`）、“合并为分组”（带选中计数）、“恢复原生布局”。
+- **三栏工作区（`.sl-columns`）**：
+  - **最左迷你预览轨（`.sl-preview-rail`）**：按草稿实时渲染竖排图标预览，标记分组人数与动作角标；点击图标定位并高亮对应槽位。
+  - **中栏“侧栏槽位”（`.sl-main`）**：独立滚动区。顶部粘性标题与操作提示；多选标签时出现上下文动作条（合并为分组、批量收起、清除选择）。
+    - 标签行：拖拽抓手、选择框、图标、名称、锁图标/“必需保留”徽标（`tab:settings`），以及上移、下移、收起图标按钮。
+    - 动作行：拖拽抓手、区分颜色的动作图标、名称、来源标签（`模组` / `设置`，模组动作悬停显示模组名），以及上移、下移、移除图标按钮。
+    - 分组卡片：左侧高亮边框，头部含可点击切换 20 枚预设图标抽屉的头像按钮、无框内联标题输入框、成员计数胶囊、上移、下移、展开/折叠成员列表、解散按钮；图标抽屉提供恢复首成员默认图标、20 枚预设图标与自定义 Font Awesome 类名输入框；成员列表支持拖拽、上移、下移、移出分组与收起；底部提供可展开的“加入标签”芯片列表。
+    - 列表末尾放置区（`[data-drop-zone="slots-end"]`）便于直接拖到末尾。
+  - **右栏“可用入口库”（`.sl-library`）**：顶部粘性搜索框实时筛选；独立滚动区分为“已收起的标签”（同时作为拖入收起落区 `[data-drop-zone="hide"]`）与“可添加的动作”（拆分为“模组动作”与“核心设置”两类，均支持直接点击添加或拖入中栏）。
+- **页脚**：当前生效来源与未保存状态（`data-dirty`）；按钮“取消”“跟随世界默认”“设为世界默认”（仅 GM）、主按钮“保存为我的布局”（`Ctrl+S`）。
 
 ### 行为
 
 - 打开时以 `toExplicit(当前生效解析布局)` 作为草稿，并开始预览。
-- 每次草稿变化都调用 `controller.preview(draft)` 并重新渲染编辑器；重新渲染后焦点回到触发操作的同一控件（以 `data-focus-key` 定位）。
-- 拖放：行可拖动；放到另一行之上表示移到该行之前；标签放到分组行上表示加入分组，分组拖到分组行上表示在主侧栏排序；放到成员行上表示在组内排序。拖放只是快捷方式，所有结果都能用按钮完成。
-- 名称与图标输入在 `change` 时提交，`input` 时只更新预览。
-- 保存：写入对应设置，草稿标记为已保存，保持窗口打开。保存时把打开草稿时不可用的入口合并回存储布局；已解散分组的缺席成员保留为独立标签。
-- “恢复原生布局”将原生顺序载入草稿，仍需保存；“跟随世界默认”清除个人布局，并将新的生效布局载入草稿。
-- 关闭（含 `Esc` 与“取消”）：调用 `controller.endPreview()`，侧栏回到生效布局。
+- 每次结构变更推入会话内存撤销栈（最多 40 步），调用 `controller.preview(draft)` 并重绘；重绘保留预览轨、槽位列表与入口库各自滚动位置，焦点回到操作控件（`data-focus-key`）。
+- 拖放：支持从主列表槽位、分组成员、隐藏标签和可用动作 4 种来源起拖；有真实行高时按光标纵向比例高亮上方插入线（前 50% / 25%）、下方插入线（后 50% / 25%）或拖入分组（分组中间 50%），无高度的合成事件回退为拖入分组或置于目标之前；拖起非设置标签时点亮右栏隐藏落区。
+- 名称与图标输入在 `input` 时原地同步预览与预览轨图标/提示，在 `change` 时归一化提交并记入撤销栈，避免失焦重绘打断相邻点击。
+- 保存：写入对应设置，草稿标记为已保存，保持窗口打开；合并保留不可用入口。
+- 键盘：`Escape` 优先收起已打开的图标抽屉或加入标签芯片栏，全部关闭后再退出编辑器并调用 `controller.endPreview()` 恢复生效布局。
 - 操作返回错误时用本地化通知说明原因（`settingsRequired`、`groupTabsOnly`）。
 
 ## 9. 样式（`sidebar-layout.css`）
 
-- 分组按钮与动作按钮沿用原生 `ui-control plain icon` 外观；分组按钮右下角用小三角标记，与单个标签区分。
-- 子标签栏：默认 `display: none`，`.active` 时 `display: flex`；`flex: none`，宽 `var(--sidebar-width)`，横向排列，间距 4px，内边距约 6px 8px，背景 `var(--sidebar-background, var(--color-cool-5-90))`，左上圆角 5px。子标签栏可见时，紧随其后的标签内容区左上角改为直角。
-- 13.351 的聊天内容容器使用 `pointer-events: none`。展开时子标签栏显式接收指针事件；侧栏折叠时子标签栏不可见且不进入键盘焦点顺序。
-- `.sidebar-layout-hidden` 及其内容不显示。
-- 编辑器样式全部限定在 `#sidebar-layout-editor` 下。
+- 实时侧栏：分组按钮右下角提供柔和直角徽标（激活/悬停时转为主题暖琥珀色），动作按钮右下角附带 4px 暖色圆点提示；悬停分组显示成员摘要（`data-tooltip`）。
+- 子标签栏：采用暗色半透明表面配暖色底边框与轻微渐变；组内 `<li>` 设 `position: relative` 确保提示点正确定位；`28×28` 成员图标按钮激活时显示暖琥珀色背景与底线高亮；右侧通过 `[data-active-label]::after` 自动展示当前分组与激活标签名，无任何合成 DOM 子节点。
+- 侧栏折叠时子标签栏不可见；`.sidebar-layout-hidden` 及其内容不显示。
+- 编辑器样式全部限定在 `#sidebar-layout-editor` 下，适配 Foundry 深色及浅色（`body.theme-light`）主题标记；窄宽度下通过 `@container` 规则在 `≤600px` 隐藏预览轨、在 `≤520px` 纵向堆叠。
 
 ## 10. 测试要求
 
@@ -281,13 +282,20 @@ projects/sidebar-layout/
 
 ## 11. 验证与打包
 
-- `npm test`（41 项）与 `npm run check` 通过；夹具按第 10 节复现 13.351 的侧栏结构。
+- `npm test`（48 项）与 `npm run check` 通过；夹具按第 10 节复现 13.351 的侧栏结构。
 - 实机验证使用工作区的 `tools/fvtt-dev.mjs --link sidebar-layout` 启动隔离实例，检查 GM 与玩家视角、Slow Insert 等模组标签、聊天提示点、弹出窗口、键盘操作和预览恢复。
 - `npm run package` 输出 `dist/sidebar-layout-v<version>.zip`，压缩包顶层为 `sidebar-layout/`。
 
 ### 实机记录
 
-隔离 Foundry V13 实机验证（2026-11-27，13.351，`arenae` 世界副本，端口 `30041`，验证后已清理）：
+隔离 Foundry V13 实机验证（0.2.0，2026-11-27，13.351，`arenae` 世界副本，端口 `30041`，`1440×900`，链接 `sidebar-layout`、`event-trace`、`rule-lens`、`runtime-monitor`，验证后已清理）：
+
+- 编辑器默认在 `802×660`（视口 `1440×900`）渲染三栏结构（左 `62px` 预览轨 + 中栏槽位 + 右栏入口库），中文界面与 `88/88` 本地化键无缺失；实机排查并修复了入口库动作卡片 `.sl-lib-info .sl-name` 拉伸（`92px` 降为 `38px`）及窗口关闭按钮被外层按钮样式覆盖字体导致方块缺字的问题。
+- 复选多个标签出现上下文操作条，点击合并后立即生成分组并同步到左侧迷你预览轨与主侧栏；“撤销 / 重做”准确往返恢复草稿与预览，分组头像打开 20 枚图标抽屉（支持恢复默认与预设切换），`+ 加入标签` 芯片与入口库搜索筛选正常渲染并可一键清空。
+- 窗口收窄至 `500×660` 时，`≤600px` 隐藏预览轨、`≤520px` 槽位与入口库纵向堆叠且无横向溢出；连续按 `Escape` 先收起打开的图标抽屉再退出编辑器，未保存预览立即回滚至保存基线。
+- 实时侧栏展开分组时，`.sidebar-layout-substrip`（`300×45px`）以暖琥珀色底线标明激活标签，并在右侧显示 `data-active-label`（如 `东西 · 物品`）且不与成员图标碰撞；点击 `rule-lens.open` 外部动作可正常打开对应面板，分组悬停提示展示成员摘要。
+
+隔离 Foundry V13 实机验证（0.1.0，2026-11-27，13.351，`arenae` 世界副本，端口 `30041`，验证后已清理）：
 
 - 启用模组且无任何布局时，14 个原生标签（含 DCE 与 Slow Insert）顺序不变，没有生成节点。
 - 两个分组、两个核心动作、两个收起标签的布局正确应用；未安置的 DCE 与宏回到原生位置。此处发现同组锚定的未安置标签顺序颠倒，已修复并补回归测试。
@@ -300,6 +308,6 @@ projects/sidebar-layout/
 
 ## 12. 当前边界
 
-- 第一阶段实现 DESIGN 第 1–6 节的全部内容，外部动作注册以 API 形式提供，尚无现有模组接入。
+- 已实现与 `event-trace`、`rule-lens`、`runtime-monitor` 的外部动作接入展示，未安装或停用这些模组时不显示对应动作，核心能力保持零依赖独立可用。
 - 只支持 Foundry V13，依据 13.351 源码实现。
 - 设置标签内部按钮的显示与顺序不做调整。
