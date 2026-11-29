@@ -1,3 +1,48 @@
+// @ts-check
+/** @typedef {import('../../types/layout.d.ts').AvailableSidebar} AvailableSidebar */
+/** @typedef {import('../../types/layout.d.ts').ExplicitLayout} ExplicitLayout */
+/** @typedef {import('../../types/layout.d.ts').GroupSlot} GroupSlot */
+/** @typedef {import('../../types/layout.d.ts').LayoutErrorResult} LayoutErrorResult */
+/** @typedef {import('../../types/layout.d.ts').LayoutSlot} LayoutSlot */
+/** @typedef {import('../../types/layout.d.ts').LayoutSource} LayoutSource */
+/** @typedef {import('../../types/layout.d.ts').TabKey} TabKey */
+/** @typedef {{ id: string, label: string, icon: string }} SidebarEntryDescriptor */
+/**
+ * @typedef {{
+ *   selected: Set<string>,
+ *   saving: boolean,
+ *   undoStack: Array<{ draft: ExplicitLayout, stored: ExplicitLayout | null }>,
+ *   redoStack: Array<{ draft: ExplicitLayout, stored: ExplicitLayout | null }>,
+ *   openIconPicker: string | null,
+ *   openMemberPicker: string | null,
+ *   collapsedGroups: Set<string>,
+ *   libraryQuery: string,
+ *   highlightedSlot: string | null,
+ *   stored: ExplicitLayout | null,
+ *   baseAvailable: AvailableSidebar,
+ *   draft: ExplicitLayout,
+ *   saved: ExplicitLayout,
+ *   groupIds: Set<string>
+ * }} EditorSession
+ */
+/**
+ * @typedef {(
+ *   | { type: "member", key: string, groupId: string }
+ *   | { type: "hidden", key: string }
+ *   | { type: "action", key: string }
+ *   | { type: "slot", key: string }
+ * )} DragSource
+ */
+/**
+ * @typedef {(
+ *   | { type: "member", key: string, groupId: string }
+ *   | { type: "slot", key: string }
+ *   | { type: "end" }
+ *   | { type: "hide" }
+ * )} DropTarget
+ */
+/** @typedef {"before" | "after" | "into" | "end" | "hide"} DropPlacement */
+
 import {MODULE_ID, SETTINGS, SETTINGS_TAB_KEY} from "./constants.mjs";
 import {
   addToGroup, createGroup, dissolveGroup, hideTab, hideTabs, insertActionAt, insertHiddenTabAt,
@@ -28,6 +73,7 @@ const PRESET_ICONS = [
   ["fa-solid fa-flask", "SIDEBARLAYOUT.Icon.Flask"],
   ["fa-solid fa-eye", "SIDEBARLAYOUT.Icon.Eye"]
 ];
+/** @type {Record<LayoutSource, string>} */
 const SOURCE_LABEL = {
   user: "SIDEBARLAYOUT.Source.User",
   world: "SIDEBARLAYOUT.Source.World",
@@ -37,15 +83,49 @@ const MAX_HISTORY = 40;
 const DRAG_ROW = "[data-member-key], [data-slot-key], [data-hidden-key], [data-action-key]";
 const DROP_INDICATOR_CLASSES = ["is-drop-before", "is-drop-after", "is-drop-into", "is-drop-zone-active"];
 
-const l = key => game.i18n.localize(key);
-const f = (key, data) => game.i18n.format(key, data);
+/** @param {string} key @returns {string} */
+const l = key => (typeof game !== "undefined" ? game.i18n?.localize(key) : undefined) ?? key;
+
+/**
+ * @param {string} key
+ * @param {Record<string, string | number>} data
+ * @returns {string}
+ */
+const f = (key, data) => {
+  if (typeof game === "undefined" || !game.i18n) return key;
+  /** @type {Record<string, string>} */
+  const params = {};
+  for (const [name, value] of Object.entries(data)) params[name] = String(value);
+  return game.i18n.format(key, params);
+};
+
+/** @param {LayoutSlot} slot @returns {string} */
 const slotKey = slot => slot.kind === "group" ? `group:${slot.id}` : slot.key;
+/** @param {string} controlName @param {string} [key] @returns {string} */
 const focusKey = (controlName, key = "") => key ? `${controlName}:${key}` : controlName;
+/** @param {ExplicitLayout} layout @param {string} key @returns {number} */
 const slotIndex = (layout, key) => layout.slots.findIndex(slot => slotKey(slot) === key);
+/** @param {unknown} a @param {unknown} b @returns {boolean} */
 const sameDraft = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
+/** @param {EventTarget | null} target @returns {Element | null} */
+function asElement(target) {
+  return target && typeof target === "object" && "closest" in target && typeof target.closest === "function"
+    ? /** @type {Element} */ (target)
+    : null;
+}
+
+/** @type {LayoutEditor | undefined} */
 let editor;
 
+/**
+ * @template {keyof HTMLElementTagNameMap} K
+ * @param {Document} doc
+ * @param {K} tag
+ * @param {string} [className]
+ * @param {string} [text]
+ * @returns {HTMLElementTagNameMap[K]}
+ */
 function element(doc, tag, className, text) {
   const node = doc.createElement(tag);
   if (className) node.className = className;
@@ -53,12 +133,25 @@ function element(doc, tag, className, text) {
   return node;
 }
 
+/**
+ * @param {Document} doc
+ * @param {string} icon
+ * @returns {HTMLElement}
+ */
 function glyph(doc, icon) {
   const node = element(doc, "i", icon);
   node.setAttribute("aria-hidden", "true");
   return node;
 }
 
+/**
+ * @param {Document} doc
+ * @param {string} key
+ * @param {string} label
+ * @param {(button: HTMLButtonElement, event: MouseEvent) => void} onClick
+ * @param {{ icon?: string, textLabel?: string, badge?: string | number, className?: string, disabled?: boolean, title?: string }} [options]
+ * @returns {HTMLButtonElement}
+ */
 function control(doc, key, label, onClick, {icon, textLabel, badge, className, disabled = false, title} = {}) {
   const button = element(doc, "button", className);
   button.type = "button";
@@ -87,14 +180,19 @@ function control(doc, key, label, onClick, {icon, textLabel, badge, className, d
   return button;
 }
 
+/** @param {string} actionKey @returns {string} */
 function describeModuleTitle(actionKey) {
   if (actionKey.startsWith("action:core.")) return "";
   const actionId = actionKey.slice("action:".length);
   const modId = actionId.split(".")[0];
-  return game.modules?.get?.(modId)?.title ?? modId;
+  return (typeof game !== "undefined" ? game.modules?.get?.(modId)?.title : undefined) ?? modId;
 }
 
-export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
+const BaseApplicationV2 = /** @type {typeof foundry.applications.api.ApplicationV2} */ (
+  typeof foundry !== "undefined" && foundry?.applications?.api?.ApplicationV2 ? foundry.applications.api.ApplicationV2 : class {}
+);
+
+export class LayoutEditor extends BaseApplicationV2 {
   static DEFAULT_OPTIONS = {
     id: "sidebar-layout-editor",
     classes: ["sidebar-layout-app"],
@@ -107,21 +205,33 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     position: {width: 820, height: 660}
   };
 
+  /** @type {EditorSession | undefined} */
   #session;
+  /** @type {string[] | undefined} */
   #focusRequest;
+  /** @type {DragSource | undefined} */
   #drag;
+  /** @type {{ node: Element, placement: DropPlacement } | undefined} */
   #dropTarget;
 
-  constructor(options) {
+  /** @param {foundry.applications.api.ApplicationV2.DefaultOptions} [options] */
+  constructor(options = {}) {
     if (editor) return editor;
     super(options);
     editor = this;
   }
 
-  _renderHTML(_context, _options) {
+  /**
+   * @override
+   * @param {Record<string, unknown>} _context
+   * @param {Record<string, unknown>} _options
+   * @returns {Promise<HTMLDivElement>}
+   */
+  async _renderHTML(_context, _options) {
     if (!this.#session) {
       sidebarController.refresh();
-      this.#session = {
+      /** @type {EditorSession} */
+      const session = {
         selected: new Set(),
         saving: false,
         undoStack: [],
@@ -130,9 +240,15 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
         openMemberPicker: null,
         collapsedGroups: new Set(),
         libraryQuery: "",
-        highlightedSlot: null
+        highlightedSlot: null,
+        stored: null,
+        baseAvailable: sidebarController.available,
+        draft: {version: 1, slots: [], hidden: []},
+        saved: {version: 1, slots: [], hidden: []},
+        groupIds: new Set()
       };
-      this.#loadEffectiveDraft(this.#session);
+      this.#loadEffectiveDraft(session);
+      this.#session = session;
     }
 
     const doc = this.element.ownerDocument;
@@ -156,11 +272,20 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     return shell;
   }
 
+  /**
+   * @override
+   * @param {unknown} result
+   * @param {HTMLElement} content
+   * @param {Record<string, unknown>} _options
+   */
   _replaceHTML(result, content, _options) {
+    const rendered = /** @type {HTMLElement} */ (result);
     const previousFocus = content.ownerDocument.activeElement;
-    if (!this.#focusRequest && content.contains(previousFocus) && previousFocus.dataset.focusKey) {
-      this.#focusRequest = [previousFocus.dataset.focusKey];
+    const previousKey = previousFocus && "dataset" in previousFocus ? /** @type {HTMLElement} */ (previousFocus).dataset.focusKey : undefined;
+    if (!this.#focusRequest && previousFocus && content.contains(previousFocus) && previousKey) {
+      this.#focusRequest = [previousKey];
     }
+    /** @type {Map<string, number>} */
     const scrollPositions = new Map();
     for (const selector of [".sl-main-body", ".sl-library-body", ".sl-preview-rail"]) {
       const node = content.querySelector(selector);
@@ -168,13 +293,18 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     }
     this.#drag = undefined;
     this.#dropTarget = undefined;
-    content.replaceChildren(result);
+    content.replaceChildren(rendered);
     for (const [selector, top] of scrollPositions) {
-      const target = result.querySelector(selector);
+      const target = rendered.querySelector(selector);
       if (target) target.scrollTop = top;
     }
   }
 
+  /**
+   * @override
+   * @param {foundry.applications.api.ApplicationV2.RenderContext} context
+   * @param {Record<string, unknown> & { isFirstRender?: boolean, force?: boolean }} options
+   */
   async _onRender(context, options) {
     await super._onRender(context, options);
     const request = this.#focusRequest;
@@ -182,20 +312,31 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     if (request || options.isFirstRender || options.force) this.focusEditor(request);
   }
 
+  /**
+   * @override
+   * @param {Record<string, unknown>} options
+   */
   _onClose(options) {
     super._onClose(options);
     if (this.#session) sidebarController.endPreview();
     this.#session = this.#drag = this.#dropTarget = this.#focusRequest = undefined;
   }
 
+  /** @returns {Map<string, SidebarEntryDescriptor>} */
   #buildEntryMap() {
     const {tabs, actions} = sidebarController.available;
-    return new Map([
-      ...tabs.map(tab => [`tab:${tab.id}`, tab]),
-      ...actions.map(action => [`action:${action.id}`, action])
-    ]);
+    /** @type {Array<[string, SidebarEntryDescriptor]>} */
+    const pairs = [
+      ...tabs.map(tab => /** @type {[string, SidebarEntryDescriptor]} */ ([`tab:${tab.id}`, tab])),
+      ...actions.map(action => /** @type {[string, SidebarEntryDescriptor]} */ ([
+        `action:${action.id}`,
+        {id: action.id, label: action.label ?? action.id, icon: action.icon ?? ""}
+      ]))
+    ];
+    return new Map(pairs);
   }
 
+  /** @param {EditorSession} session */
   #loadEffectiveDraft(session) {
     session.stored = sidebarController.effective.layout;
     session.baseAvailable = sidebarController.available;
@@ -206,15 +347,18 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     session.openIconPicker = null;
     session.openMemberPicker = null;
     session.highlightedSlot = null;
-    session.groupIds = new Set(session.stored?.slots.filter(slot => slot.kind === "group").map(slot => slot.id));
+    session.groupIds = new Set(
+      session.stored?.slots.filter(/** @returns {slot is GroupSlot} */ slot => slot.kind === "group").map(slot => slot.id)
+    );
     sidebarController.preview(session.draft);
   }
 
+  /** @param {string[]} [preferred] */
   focusEditor(preferred = []) {
-    const shell = this.element?.querySelector(".sl-editor");
+    const shell = /** @type {HTMLElement | null | undefined} */ (this.element?.querySelector(".sl-editor"));
     if (!shell) return;
     if (!preferred.length && shell.contains(shell.ownerDocument.activeElement)) return;
-    const controls = [...shell.querySelectorAll("[data-focus-key]:enabled")];
+    const controls = /** @type {Array<HTMLButtonElement | HTMLInputElement>} */ ([...shell.querySelectorAll("[data-focus-key]:enabled")]);
     for (const key of preferred) {
       const exact = controls.find(node => node.dataset.focusKey === key);
       if (exact) {
@@ -225,24 +369,34 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     (controls.find(node => node.dataset.focusKey === "restore-native") ?? shell).focus();
   }
 
+  /** @param {Array<string | undefined>} preferred */
   #rerender(...preferred) {
-    this.#focusRequest = preferred.filter(Boolean);
+    this.#focusRequest = preferred.filter(/** @returns {value is string} */ value => Boolean(value));
     void this.render().catch(error => console.error(`${MODULE_ID} | Failed to render the layout editor`, error));
   }
 
+  /** @param {LayoutErrorResult["error"]} error */
   #warn(error) {
     const key = error === "settingsRequired" ? "SIDEBARLAYOUT.Error.SettingsRequired" : "SIDEBARLAYOUT.Error.GroupTabsOnly";
-    ui.notifications.warn(l(key));
+    if (typeof ui !== "undefined") ui.notifications?.warn(l(key));
   }
 
+  /**
+   * @param {EditorSession} session
+   * @param {ExplicitLayout} prevDraft
+   * @param {ExplicitLayout | null} [prevStored]
+   */
   #pushHistory(session, prevDraft, prevStored = session.stored) {
     session.undoStack.push({draft: prevDraft, stored: prevStored});
     if (session.undoStack.length > MAX_HISTORY) session.undoStack.shift();
     session.redoStack = [];
   }
 
+  /** @param {EditorSession} session */
   #pruneTransientState(session) {
-    const validGroupIds = new Set(session.draft.slots.filter(slot => slot.kind === "group").map(slot => slot.id));
+    const validGroupIds = new Set(
+      session.draft.slots.filter(/** @returns {slot is GroupSlot} */ slot => slot.kind === "group").map(slot => slot.id)
+    );
     if (session.openIconPicker && !validGroupIds.has(session.openIconPicker)) session.openIconPicker = null;
     if (session.openMemberPicker && !validGroupIds.has(session.openMemberPicker)) session.openMemberPicker = null;
     for (const id of session.collapsedGroups) {
@@ -256,10 +410,14 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     }
   }
 
+  /**
+   * @param {ExplicitLayout | LayoutErrorResult | undefined} result
+   * @param {Array<string | undefined>} preferred
+   */
   #commitDraft(result, ...preferred) {
-    if (result?.error) return this.#warn(result.error);
+    if (result && "error" in result) return this.#warn(result.error);
     const session = this.#session;
-    if (!result || result === session.draft) return;
+    if (!session || !result || result === session.draft) return;
     this.#pushHistory(session, session.draft, session.stored);
     session.draft = result;
     this.#pruneTransientState(session);
@@ -272,6 +430,7 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     if (!session?.undoStack.length) return;
     session.redoStack.push({draft: session.draft, stored: session.stored});
     const prev = session.undoStack.pop();
+    if (!prev) return;
     session.draft = prev.draft;
     session.stored = prev.stored;
     this.#pruneTransientState(session);
@@ -284,6 +443,7 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     if (!session?.redoStack.length) return;
     session.undoStack.push({draft: session.draft, stored: session.stored});
     const next = session.redoStack.pop();
+    if (!next) return;
     session.draft = next.draft;
     session.stored = next.stored;
     this.#pruneTransientState(session);
@@ -291,21 +451,36 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     this.#rerender("redo", "undo", "restore-native");
   }
 
+  /**
+   * @param {EditorSession} session
+   * @param {Map<string, SidebarEntryDescriptor>} entries
+   */
   #visibleSlots(session, entries) {
     return session.draft.slots.map((slot, index) => ({slot, index}))
       .filter(({slot}) => slot.kind === "group" ? slot.members.some(key => entries.has(key)) : entries.has(slot.key));
   }
 
-  #groupTabs(selectedKeys = [...this.#session.selected]) {
+  /** @param {string[]} [selectedKeys] */
+  #groupTabs(selectedKeys = this.#session ? [...this.#session.selected] : []) {
     const session = this.#session;
+    if (!session) return;
     const result = createGroup(session.draft, selectedKeys, {reservedGroupIds: session.groupIds});
-    if (result.error) return this.#warn(result.error);
-    const group = result.slots.find(slot => slot.kind === "group" && slot.members.some(key => selectedKeys.includes(key)));
+    if ("error" in result) return this.#warn(result.error);
+    const group = result.slots.find(/** @returns {slot is GroupSlot} */ slot =>
+      slot.kind === "group" && slot.members.some(key => selectedKeys.includes(key))
+    );
+    if (!group) return;
     session.selected.clear();
     session.groupIds.add(group.id);
     this.#commitDraft(result, focusKey("group-label", slotKey(group)));
   }
 
+  /**
+   * @param {Document} doc
+   * @param {EditorSession} session
+   * @param {Map<string, SidebarEntryDescriptor>} entries
+   * @returns {HTMLElement}
+   */
   #toolbar(doc, session, entries) {
     const bar = element(doc, "header", "sl-toolbar");
     const visible = this.#visibleSlots(session, entries);
@@ -353,6 +528,12 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     return bar;
   }
 
+  /**
+   * @param {Document} doc
+   * @param {EditorSession} session
+   * @param {Map<string, SidebarEntryDescriptor>} entries
+   * @returns {HTMLElement}
+   */
   #previewRail(doc, session, entries) {
     const rail = element(doc, "aside", "sl-preview-rail");
     rail.setAttribute("aria-label", l("SIDEBARLAYOUT.Editor.PreviewTitle"));
@@ -370,15 +551,17 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
       let label = "";
       if (slot.kind === "group") {
         const availMembers = slot.members.filter(member => entries.has(member));
-        const first = entries.get(availMembers[0]);
+        const first = availMembers[0] ? entries.get(availMembers[0]) : undefined;
+        if (!first) continue;
         icon = slot.icon.trim() ? slot.icon : first.icon;
         label = slot.label.trim() || first.label;
-        const memberNames = availMembers.map(member => entries.get(member).label).join(" / ");
+        const memberNames = availMembers.map(member => entries.get(member)?.label ?? member).join(" / ");
         btn.title = availMembers.length > 1 ? `${label} · ${memberNames}` : label;
         btn.classList.add("sl-preview-group");
         btn.append(glyph(doc, icon), element(doc, "span", "sl-preview-count", String(availMembers.length)));
       } else {
         const descriptor = entries.get(key);
+        if (!descriptor) continue;
         icon = descriptor.icon;
         label = descriptor.label;
         btn.title = label;
@@ -399,14 +582,18 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     return rail;
   }
 
+  /** @param {string} key */
   #highlightAndFocusSlot(key) {
     const shell = this.element?.querySelector(".sl-editor");
     if (!shell || !this.#session) return;
     this.#session.highlightedSlot = key;
-    for (const btn of shell.querySelectorAll(".sl-preview-btn")) {
+    for (const el of shell.querySelectorAll(".sl-preview-btn")) {
+      const btn = /** @type {HTMLElement} */ (el);
       btn.classList.toggle("is-active", btn.dataset.previewKey === key);
     }
-    const target = [...shell.querySelectorAll(".sl-slot")].find(node => node.dataset.slotKey === key);
+    const target = [...shell.querySelectorAll(".sl-slot")].find(
+      node => /** @type {HTMLElement} */ (node).dataset.slotKey === key
+    );
     for (const row of shell.querySelectorAll(".sl-slot.is-highlighted")) row.classList.remove("is-highlighted");
     if (!target) return;
     target.classList.add("is-highlighted");
@@ -418,8 +605,9 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
       focusKey("move-down", key),
       focusKey("remove-action", key)
     ];
+    const enabled = /** @type {Array<HTMLButtonElement | HTMLInputElement>} */ ([...target.querySelectorAll("[data-focus-key]:enabled")]);
     for (const focusTargetKey of preferred) {
-      const node = [...target.querySelectorAll("[data-focus-key]:enabled")].find(el => el.dataset.focusKey === focusTargetKey);
+      const node = enabled.find(el => el.dataset.focusKey === focusTargetKey);
       if (node) {
         node.focus();
         break;
@@ -427,23 +615,41 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     }
   }
 
+  /**
+   * @param {Document} doc
+   * @param {string} key
+   * @param {number | undefined} previous
+   * @param {number | undefined} next
+   * @param {(target: number) => ExplicitLayout} move
+   * @returns {HTMLButtonElement[]}
+   */
   #movement(doc, key, previous, next, move) {
     const up = focusKey("move-up", key);
     const down = focusKey("move-down", key);
     return [
-      control(doc, up, l("SIDEBARLAYOUT.Editor.MoveUp"), () => this.#commitDraft(move(previous), up, down), {
+      control(doc, up, l("SIDEBARLAYOUT.Editor.MoveUp"), () => {
+        if (previous !== undefined) this.#commitDraft(move(previous), up, down);
+      }, {
         icon: "fa-solid fa-chevron-up", disabled: previous === undefined
       }),
-      control(doc, down, l("SIDEBARLAYOUT.Editor.MoveDown"), () => this.#commitDraft(move(next), down, up), {
+      control(doc, down, l("SIDEBARLAYOUT.Editor.MoveDown"), () => {
+        if (next !== undefined) this.#commitDraft(move(next), down, up);
+      }, {
         icon: "fa-solid fa-chevron-down", disabled: next === undefined
       })
     ];
   }
 
+  /**
+   * @param {Document} doc
+   * @param {string} key
+   * @returns {HTMLButtonElement}
+   */
   #hideControl(doc, key) {
     const required = key === SETTINGS_TAB_KEY;
     return control(doc, focusKey("hide", key), l("SIDEBARLAYOUT.Editor.Hide"), () => {
       const session = this.#session;
+      if (!session) return;
       session.selected.delete(key);
       this.#commitDraft(hideTab(session.draft, key), focusKey("show", key));
     }, {
@@ -454,6 +660,12 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     });
   }
 
+  /**
+   * @param {Document} doc
+   * @param {EditorSession} session
+   * @param {Map<string, SidebarEntryDescriptor>} entries
+   * @returns {HTMLElement}
+   */
   #mainPane(doc, session, entries) {
     const main = element(doc, "section", "sl-main");
     const visible = this.#visibleSlots(session, entries);
@@ -483,6 +695,11 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     return main;
   }
 
+  /**
+   * @param {Document} doc
+   * @param {EditorSession} session
+   * @returns {HTMLDivElement}
+   */
   #selectionBar(doc, session) {
     const bar = element(doc, "div", "sl-selection-bar");
     const countLabel = element(doc, "span", "sl-selection-label", f("SIDEBARLAYOUT.Editor.SelectionCount", {
@@ -497,7 +714,7 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
       control(doc, "batch-hide", l("SIDEBARLAYOUT.Editor.BatchHide"), () => {
         const keys = [...session.selected];
         const result = hideTabs(session.draft, keys);
-        if (result.error) return this.#warn(result.error);
+        if ("error" in result) return this.#warn(result.error);
         const firstHidden = keys.find(key => key !== SETTINGS_TAB_KEY);
         session.selected.clear();
         this.#commitDraft(result, firstHidden ? focusKey("show", firstHidden) : "restore-native");
@@ -518,9 +735,21 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     return bar;
   }
 
+  /**
+   * @param {Document} doc
+   * @param {EditorSession} session
+   * @param {Map<string, SidebarEntryDescriptor>} entries
+   * @param {Array<{ slot: LayoutSlot, index: number }>} visible
+   * @returns {HTMLOListElement}
+   */
   #slotList(doc, session, entries, visible) {
     const list = element(doc, "ol", "sl-slots");
-    const mainTabs = new Set(visible.filter(({slot}) => slot.kind === "entry" && slot.key.startsWith("tab:")).map(({slot}) => slot.key));
+    /** @type {Set<string>} */
+    const mainTabs = new Set(
+      visible
+        .filter(({slot}) => slot.kind === "entry" && slot.key.startsWith("tab:"))
+        .map(({slot}) => /** @type {import('../../types/layout.d.ts').EntrySlot} */ (slot).key)
+    );
     for (const key of session.selected) {
       if (!mainTabs.has(key)) session.selected.delete(key);
     }
@@ -536,13 +765,15 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
       if (isTab && session.selected.has(key)) row.classList.add("is-selected");
 
       const header = element(doc, "div", "sl-row sl-slot-header");
+      /** @param {number} target */
       const move = target => moveSlot(session.draft, index, target - index);
       const moves = this.#movement(doc, key, visible[at - 1]?.index, visible[at + 1]?.index, move);
 
-      if (isGroup) {
+      if (slot.kind === "group") {
         this.#groupRow(doc, row, header, slot, moves, entries);
       } else {
         const descriptor = entries.get(key);
+        if (!descriptor) return;
         const grip = element(doc, "span", "sl-grip");
         grip.setAttribute("aria-hidden", "true");
         grip.append(glyph(doc, "fa-solid fa-grip-vertical"));
@@ -595,12 +826,19 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     return list;
   }
 
+  /**
+   * @param {Element | null} shell
+   * @param {string} key
+   * @param {{ label?: string, icon?: string }} updates
+   */
   #syncPreviewNodeInPlace(shell, key, {label, icon}) {
-    const previewBtn = [...(shell?.querySelectorAll(".sl-preview-btn") ?? [])].find(node => node.dataset.previewKey === key);
+    const previewBtn = [...(shell?.querySelectorAll(".sl-preview-btn") ?? [])].find(
+      node => /** @type {HTMLElement} */ (node).dataset.previewKey === key
+    );
     if (!previewBtn) return;
     if (label !== undefined) {
       previewBtn.setAttribute("aria-label", label);
-      previewBtn.title = label;
+      /** @type {HTMLElement} */ (previewBtn).title = label;
     }
     if (icon !== undefined) {
       const iconEl = previewBtn.querySelector("i");
@@ -608,11 +846,21 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     }
   }
 
+  /**
+   * @param {Document} doc
+   * @param {HTMLLIElement} row
+   * @param {HTMLDivElement} header
+   * @param {GroupSlot} group
+   * @param {HTMLButtonElement[]} moves
+   * @param {Map<string, SidebarEntryDescriptor>} entries
+   */
   #groupRow(doc, row, header, group, moves, entries) {
     const session = this.#session;
+    if (!session) return;
     const key = slotKey(group);
     const availableMembers = group.members.map((member, index) => ({member, index})).filter(({member}) => entries.has(member));
-    const first = entries.get(availableMembers[0].member);
+    const first = availableMembers[0] ? entries.get(availableMembers[0].member) : undefined;
+    if (!first) return;
     const activeIcon = group.icon.trim() ? group.icon : first.icon;
     const isIconOpen = session.openIconPicker === group.id;
     const isCollapsed = session.collapsedGroups.has(group.id);
@@ -671,8 +919,11 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     row.append(header);
 
     // Optional collapsible icon picker drawer
+    /** @type {HTMLInputElement | null} */
     let iconField = null;
+    /** @type {HTMLButtonElement[]} */
     let presetButtons = [];
+    /** @type {HTMLButtonElement | null} */
     let resetIconBtn = null;
     if (isIconOpen) {
       const drawer = element(doc, "div", "sl-icon-drawer");
@@ -707,6 +958,11 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
       row.append(drawer);
     }
 
+    /**
+     * @param {HTMLInputElement | null} inputNode
+     * @param {"label" | "icon"} fieldName
+     * @param {(draft: ExplicitLayout, groupId: string, value: string) => ExplicitLayout} updateFn
+     */
     const bindField = (inputNode, fieldName, updateFn) => {
       if (!inputNode) return;
       inputNode.addEventListener("input", () => {
@@ -745,9 +1001,9 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
         presetButtons.forEach((button, index) => button.setAttribute("aria-pressed", String(updated.icon === PRESET_ICONS[index][0])));
         const shell = row.closest(".sl-editor");
         this.#syncPreviewNodeInPlace(shell, key, {icon: nextIcon, label: nextLabel});
-        const undoBtn = shell?.querySelector('[data-focus-key="undo"]');
+        const undoBtn = /** @type {HTMLButtonElement | null | undefined} */ (shell?.querySelector('[data-focus-key="undo"]'));
         if (undoBtn) undoBtn.disabled = !session.undoStack.length;
-        const redoBtn = shell?.querySelector('[data-focus-key="redo"]');
+        const redoBtn = /** @type {HTMLButtonElement | null | undefined} */ (shell?.querySelector('[data-focus-key="redo"]'));
         if (redoBtn) redoBtn.disabled = !session.redoStack.length;
         // Keep the control receiving the blur (including another clicked button) in the DOM.
         if (shell) this.#updateStatus(shell);
@@ -762,6 +1018,7 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
       const members = element(doc, "ol", "sl-members");
       availableMembers.forEach(({member, index}, at) => {
         const descriptor = entries.get(member);
+        if (!descriptor) return;
         const li = element(doc, "li", "sl-row sl-member-row");
         li.draggable = true;
         li.dataset.memberKey = member;
@@ -774,6 +1031,7 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
         const iconTile = element(doc, "span", "sl-member-icon");
         iconTile.append(glyph(doc, descriptor.icon));
 
+        /** @param {number} target */
         const move = target => moveMember(session.draft, group.id, index, target - index);
         const memberActions = element(doc, "div", "sl-row-actions");
         memberActions.append(
@@ -795,6 +1053,13 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     }
   }
 
+  /**
+   * @param {Document} doc
+   * @param {EditorSession} session
+   * @param {GroupSlot} group
+   * @param {Map<string, SidebarEntryDescriptor>} entries
+   * @returns {HTMLDivElement | null}
+   */
   #quickAddMember(doc, session, group, entries) {
     const key = slotKey(group);
     const eligibleKeys = session.draft.slots.flatMap(slot => slot.kind === "group"
@@ -823,12 +1088,13 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
       const chips = element(doc, "div", "sl-member-chips");
       eligibleKeys.forEach((tabKey, idx) => {
         const descriptor = entries.get(tabKey);
+        if (!descriptor) return;
         const chipKey = focusKey("quick-add-member", `${key}:${tabKey}`);
         const nextCandidate = eligibleKeys[idx + 1] ?? eligibleKeys[idx - 1];
         const chip = control(doc, chipKey, descriptor.label, () => {
           session.selected.delete(tabKey);
           const result = addToGroup(session.draft, group.id, tabKey);
-          if (!result?.error && !nextCandidate) session.openMemberPicker = null;
+          if (!("error" in result) && !nextCandidate) session.openMemberPicker = null;
           this.#commitDraft(
             result,
             nextCandidate ? focusKey("quick-add-member", `${key}:${nextCandidate}`) : focusKey("group-label", key)
@@ -842,6 +1108,12 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     return wrap;
   }
 
+  /**
+   * @param {Document} doc
+   * @param {EditorSession} session
+   * @param {Map<string, SidebarEntryDescriptor>} entries
+   * @returns {HTMLElement}
+   */
   #library(doc, session, entries) {
     const aside = element(doc, "aside", "sl-library");
 
@@ -883,8 +1155,19 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     return aside;
   }
 
+  /**
+   * @param {Document} doc
+   * @param {EditorSession} session
+   * @param {Map<string, SidebarEntryDescriptor>} entries
+   * @returns {HTMLElement[]}
+   */
   #libraryBodyContent(doc, session, entries) {
     const query = session.libraryQuery.trim().toLowerCase();
+    /**
+     * @param {SidebarEntryDescriptor} descriptor
+     * @param {string} [extra]
+     * @returns {boolean}
+     */
     const matches = (descriptor, extra = "") => {
       if (!query) return true;
       return descriptor.label.toLowerCase().includes(query)
@@ -892,9 +1175,17 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
         || extra.toLowerCase().includes(query);
     };
 
-    const placed = new Set(session.draft.slots.filter(slot => slot.kind === "entry").map(slot => slot.key));
+    /** @type {Set<string>} */
+    const placed = new Set(
+      session.draft.slots
+        .filter(/** @returns {slot is import('../../types/layout.d.ts').EntrySlot} */ slot => slot.kind === "entry")
+        .map(slot => slot.key)
+    );
     const allHidden = session.draft.hidden.filter(key => entries.has(key));
-    const filteredHidden = allHidden.filter(key => matches(entries.get(key)));
+    const filteredHidden = allHidden.filter(key => {
+      const descriptor = entries.get(key);
+      return descriptor ? matches(descriptor) : false;
+    });
 
     const hiddenSection = element(doc, "section", "sl-lib-section sl-drop-hide-zone");
     hiddenSection.dataset.dropZone = "hide";
@@ -910,6 +1201,7 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
       const list = element(doc, "ul", "sl-catalog");
       for (const key of filteredHidden) {
         const descriptor = entries.get(key);
+        if (!descriptor) continue;
         const row = element(doc, "li", "sl-row sl-lib-item");
         row.draggable = true;
         row.dataset.hiddenKey = key;
@@ -927,7 +1219,7 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
               focusKey("hide", key));
           }, {icon: "fa-solid fa-eye", textLabel: l("SIDEBARLAYOUT.Editor.Show"), className: "sl-btn-compact"})
         );
-        row.querySelector(".sl-entry-icon").append(glyph(doc, descriptor.icon));
+        row.querySelector(".sl-entry-icon")?.append(glyph(doc, descriptor.icon));
         list.append(row);
       }
       hiddenSection.append(list);
@@ -942,7 +1234,10 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     hiddenSection.append(dropNote);
 
     const allAddable = [...entries.keys()].filter(key => key.startsWith("action:") && !placed.has(key));
-    const filteredActions = allAddable.filter(key => matches(entries.get(key), describeModuleTitle(key)));
+    const filteredActions = allAddable.filter(key => {
+      const descriptor = entries.get(key);
+      return descriptor ? matches(descriptor, describeModuleTitle(key)) : false;
+    });
     const moduleActions = filteredActions.filter(key => !key.startsWith("action:core."));
     const coreActions = filteredActions.filter(key => key.startsWith("action:core."));
 
@@ -955,6 +1250,10 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     );
     actionSection.append(actionHead);
 
+    /**
+     * @param {string[]} keys
+     * @param {string} categoryLabel
+     */
     const renderActionList = (keys, categoryLabel) => {
       if (!keys.length) return;
       if (categoryLabel) {
@@ -963,6 +1262,7 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
       const list = element(doc, "ul", "sl-catalog");
       for (const key of keys) {
         const descriptor = entries.get(key);
+        if (!descriptor) continue;
         const modTitle = describeModuleTitle(key);
         const row = element(doc, "li", "sl-row sl-lib-item");
         row.draggable = true;
@@ -1005,33 +1305,41 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     return [hiddenSection, actionSection];
   }
 
+  /**
+   * @param {Document} doc
+   * @returns {HTMLElement}
+   */
   #footer(doc) {
     const footer = element(doc, "footer", "sl-footer");
     const status = element(doc, "div", "sl-status");
     status.setAttribute("role", "status");
     const buttons = element(doc, "div", "sl-footer-actions");
     buttons.append(
-      control(doc, "cancel", l("SIDEBARLAYOUT.Editor.Cancel"), () => this.close(), {className: "sl-btn-ghost"}),
-      control(doc, "follow-world", l("SIDEBARLAYOUT.Editor.FollowWorld"), () => this.#save(SETTINGS.LAYOUT, "follow-world"))
+      control(doc, "cancel", l("SIDEBARLAYOUT.Editor.Cancel"), () => void this.close(), {className: "sl-btn-ghost"}),
+      control(doc, "follow-world", l("SIDEBARLAYOUT.Editor.FollowWorld"), () => void this.#save(SETTINGS.LAYOUT, "follow-world"))
     );
-    if (game.user.isGM) {
-      buttons.append(control(doc, "save-world", l("SIDEBARLAYOUT.Editor.SaveWorld"), () => this.#save(SETTINGS.DEFAULT_LAYOUT, "save-world")));
+    if (typeof game !== "undefined" && game.user?.isGM) {
+      buttons.append(control(doc, "save-world", l("SIDEBARLAYOUT.Editor.SaveWorld"), () => void this.#save(SETTINGS.DEFAULT_LAYOUT, "save-world")));
     }
-    buttons.append(control(doc, "save-user", l("SIDEBARLAYOUT.Editor.SaveUser"), () => this.#save(SETTINGS.LAYOUT, "save-user"), {
+    buttons.append(control(doc, "save-user", l("SIDEBARLAYOUT.Editor.SaveUser"), () => void this.#save(SETTINGS.LAYOUT, "save-user"), {
       icon: "fa-solid fa-check", textLabel: l("SIDEBARLAYOUT.Editor.SaveUser"), className: "sl-btn-primary"
     }));
     footer.append(status, buttons);
     return footer;
   }
 
+  /** @param {Element} shell */
   #updateStatus(shell) {
+    if (!this.#session) return;
     const {draft, saved} = this.#session;
     const dirty = !sameDraft(draft, saved);
     const source = l(SOURCE_LABEL[sidebarController.effective.source]);
     const state = l(dirty ? "SIDEBARLAYOUT.Editor.Unsaved" : "SIDEBARLAYOUT.Editor.Saved");
-    const status = shell.querySelector(".sl-status");
-    status.dataset.dirty = String(dirty);
-    status.textContent = f("SIDEBARLAYOUT.Editor.Status", {source, state});
+    const status = /** @type {HTMLElement | null} */ (shell.querySelector(".sl-status"));
+    if (status) {
+      status.dataset.dirty = String(dirty);
+      status.textContent = f("SIDEBARLAYOUT.Editor.Status", {source, state});
+    }
     const saveBtn = shell.querySelector('[data-focus-key="save-user"]');
     saveBtn?.classList.toggle("is-dirty", dirty);
   }
@@ -1041,15 +1349,20 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     if (shell && this.#session) this.#updateStatus(shell);
   }
 
+  /**
+   * @param {"layout" | "defaultLayout"} setting
+   * @param {string} controlKey
+   */
   async #save(setting, controlKey) {
     const session = this.#session;
-    if (session.saving || (setting === SETTINGS.DEFAULT_LAYOUT && !game.user.isGM)) return;
+    if (!session || typeof game === "undefined") return;
+    if (session.saving || (setting === SETTINGS.DEFAULT_LAYOUT && !game.user?.isGM)) return;
     session.saving = true;
     const follow = controlKey === "follow-world";
     const submitted = session.draft;
-    const stored = follow ? {} : normalizeLayout(retainUnavailable(submitted, session.stored, session.baseAvailable));
+    const stored = follow ? null : normalizeLayout(retainUnavailable(submitted, session.stored, session.baseAvailable));
     try {
-      await game.settings.set(MODULE_ID, setting, stored);
+      await game.settings?.set(MODULE_ID, setting, stored ?? {});
       if (this.#session !== session) return;
       if (follow) this.#loadEffectiveDraft(session);
       else {
@@ -1058,13 +1371,14 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
       }
       this.#rerender(controlKey);
     } catch (error) {
-      ui.notifications.error(l("SIDEBARLAYOUT.Error.SaveFailed"));
+      if (typeof ui !== "undefined") ui.notifications?.error(l("SIDEBARLAYOUT.Error.SaveFailed"));
       console.error(`${MODULE_ID} | Failed to save the layout`, error);
     } finally {
       session.saving = false;
     }
   }
 
+  /** @param {Element} shell */
   #clearDropIndicators(shell) {
     for (const cls of DROP_INDICATOR_CLASSES) {
       for (const node of shell.querySelectorAll(`.${cls}`)) node.classList.remove(cls);
@@ -1072,15 +1386,23 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     this.#dropTarget = undefined;
   }
 
+  /**
+   * @param {DragEvent} event
+   * @param {DragSource} source
+   * @returns {{ node: Element, target: DropTarget, placement: DropPlacement } | null}
+   */
   #resolveDrop(event, source) {
-    const targetEl = event.target;
-    const row = targetEl?.closest?.("[data-member-key], [data-slot-key]");
+    const targetEl = asElement(event.target);
+    const row = /** @type {HTMLElement | null | undefined} */ (targetEl?.closest?.("[data-member-key], [data-slot-key]"));
     if (row) {
-      const target = this.#rowRef(row);
+      const ref = this.#rowRef(row);
+      if (ref.type !== "member" && ref.type !== "slot") return null;
+      const target = ref;
       if (source.key === target.key) return null;
       const isGroupTarget = target.type === "slot" && target.key.startsWith("group:");
       const allowInto = isGroupTarget && !source.key.startsWith("group:");
       const rect = typeof row.getBoundingClientRect === "function" ? row.getBoundingClientRect() : {top: 0, height: 0};
+      /** @type {DropPlacement} */
       let placement;
       if (rect.height > 0 && Number.isFinite(event.clientY)) {
         const ratio = (event.clientY - rect.top) / rect.height;
@@ -1108,6 +1430,7 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     return null;
   }
 
+  /** @param {HTMLElement} shell */
   #attachEvents(shell) {
     shell.addEventListener("keydown", event => {
       if (event.key === "Escape" && !event.defaultPrevented) {
@@ -1132,7 +1455,7 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
 
       if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey) return;
       const lower = event.key.toLowerCase();
-      const inTextInput = event.target?.matches?.("input:not([type='checkbox']), textarea");
+      const inTextInput = asElement(event.target)?.matches?.("input:not([type='checkbox']), textarea");
       if (lower === "s") {
         event.preventDefault();
         void this.#save(SETTINGS.LAYOUT, "save-user");
@@ -1147,8 +1470,9 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     });
 
     shell.addEventListener("dragstart", event => {
-      const row = event.target.closest?.(DRAG_ROW);
-      if (!row || event.target.closest("button, input, select")) return;
+      const targetEl = asElement(event.target);
+      const row = /** @type {HTMLElement | null | undefined} */ (targetEl?.closest?.(DRAG_ROW));
+      if (!row || targetEl?.closest("button, input, select")) return;
       this.#drag = this.#rowRef(row);
       row.classList.add("is-dragging");
       if (this.#drag.key.startsWith("tab:") && this.#drag.key !== SETTINGS_TAB_KEY && (this.#drag.type === "slot" || this.#drag.type === "member")) {
@@ -1170,7 +1494,9 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     shell.addEventListener("dragleave", event => {
       if (!this.#drag) return;
       const related = event.relatedTarget;
-      if (!related || !shell.contains(related)) this.#clearDropIndicators(shell);
+      if (!related || !("nodeType" in related) || !shell.contains(/** @type {Node} */ (related))) {
+        this.#clearDropIndicators(shell);
+      }
     });
 
     shell.addEventListener("dragover", event => {
@@ -1209,16 +1535,27 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
     });
   }
 
+  /**
+   * @param {HTMLElement} row
+   * @returns {DragSource}
+   */
   #rowRef(row) {
-    if (row.dataset.memberKey) return {type: "member", key: row.dataset.memberKey, groupId: row.dataset.groupId};
+    if (row.dataset.memberKey) return {type: "member", key: row.dataset.memberKey, groupId: row.dataset.groupId ?? ""};
     if (row.dataset.hiddenKey) return {type: "hidden", key: row.dataset.hiddenKey};
     if (row.dataset.actionKey) return {type: "action", key: row.dataset.actionKey};
-    return {type: "slot", key: row.dataset.slotKey};
+    return {type: "slot", key: row.dataset.slotKey ?? ""};
   }
 
+  /**
+   * @param {DragSource} source
+   * @param {DropTarget} target
+   * @param {DropPlacement} placement
+   */
   #drop(source, target, placement) {
     const session = this.#session;
+    if (!session) return;
     const draft = session.draft;
+    /** @type {ExplicitLayout | LayoutErrorResult} */
     let next = draft;
     let preferred = [focusKey("move-up", source.key), focusKey("move-down", source.key)];
 
@@ -1236,20 +1573,24 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
       }
     } else if (target.type === "member") {
       if (source.type === "slot" && source.key.startsWith("group:")) return;
-      next = source.groupId === target.groupId ? draft : addToGroup(draft, target.groupId, source.key);
-      if (!next.error) {
+      next = source.type === "member" && source.groupId === target.groupId
+        ? draft
+        : addToGroup(draft, target.groupId, source.key);
+      if (!("error" in next)) {
         session.collapsedGroups.delete(target.groupId);
-        const group = next.slots.find(slot => slot.kind === "group" && slot.id === target.groupId);
-        const targetIdx = group.members.indexOf(target.key);
-        const toBefore = placement === "after" ? targetIdx + 1 : targetIdx;
-        next = moveMemberTo(next, group.id, group.members.indexOf(source.key), toBefore);
+        const group = next.slots.find(/** @returns {slot is GroupSlot} */ slot => slot.kind === "group" && slot.id === target.groupId);
+        if (group) {
+          const targetIdx = group.members.indexOf(/** @type {TabKey} */ (target.key));
+          const toBefore = placement === "after" ? targetIdx + 1 : targetIdx;
+          next = moveMemberTo(next, group.id, group.members.indexOf(/** @type {TabKey} */ (source.key)), toBefore);
+        }
       }
     } else if (target.type === "slot") {
       const targetSlot = draft.slots[slotIndex(draft, target.key)];
       if (!targetSlot) return;
       if (placement === "into" && targetSlot.kind === "group" && !source.key.startsWith("group:")) {
         next = addToGroup(draft, targetSlot.id, source.key);
-        if (!next.error) session.collapsedGroups.delete(targetSlot.id);
+        if (!("error" in next)) session.collapsedGroups.delete(targetSlot.id);
       } else {
         const offset = placement === "after" ? 1 : 0;
         if (source.type === "hidden") {
@@ -1269,11 +1610,12 @@ export class LayoutEditor extends foundry.applications.api.ApplicationV2 {
       }
     }
 
-    if (!next.error && next !== draft) session.selected.delete(source.key);
+    if (!("error" in next) && next !== draft) session.selected.delete(source.key);
     this.#commitDraft(next, ...preferred);
   }
 }
 
+/** @returns {Promise<LayoutEditor>} */
 export async function openEditor() {
   const app = new LayoutEditor();
   if (!app.rendered) await app.render({force: true});

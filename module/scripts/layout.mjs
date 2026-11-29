@@ -483,7 +483,7 @@ export function removeAction(draft, key) {
 /**
  * @param {ExplicitLayout} draft
  * @param {unknown} keys
- * @param {{ label?: string, icon?: string, reservedGroupIds?: string[] }} [options]
+ * @param {{ label?: string, icon?: string, reservedGroupIds?: Iterable<string> }} [options]
  * @returns {ExplicitLayout | LayoutErrorResult}
  */
 export function createGroup(draft, keys, {label, icon, reservedGroupIds = []} = {}) {
