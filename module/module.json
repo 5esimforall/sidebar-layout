@@ -2,7 +2,7 @@
   "id": "sidebar-layout",
   "title": "Sidebar Layout · 侧栏布局",
   "description": "Arrange, group, and hide Foundry sidebar tabs, with shortcuts to native settings actions and per-user layouts.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "compatibility": {
     "minimum": "13",
     "verified": "13.351",
