@@ -2,22 +2,56 @@
   "id": "sidebar-layout",
   "title": "Sidebar Layout · 侧栏布局",
   "description": "Arrange, group, and hide Foundry sidebar tabs, with shortcuts to native settings actions and per-user layouts.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "compatibility": {
     "minimum": "13",
     "verified": "13.351",
     "maximum": "13"
   },
   "authors": [
-    {"name": "Sidebar Layout Contributors"}
+    {
+      "name": "5esimforall",
+      "url": "https://github.com/5esimforall"
+    }
   ],
-  "esmodules": ["scripts/main.mjs"],
-  "styles": ["styles/sidebar-layout.css"],
+  "url": "https://github.com/5esimforall/sidebar-layout",
+  "license": "https://github.com/5esimforall/sidebar-layout/blob/main/LICENSE",
+  "readme": "https://github.com/5esimforall/sidebar-layout/blob/main/README.md",
+  "bugs": "https://github.com/5esimforall/sidebar-layout/issues",
+  "changelog": "https://github.com/5esimforall/sidebar-layout/releases",
+  "manifest": "https://github.com/5esimforall/sidebar-layout/releases/latest/download/module.json",
+  "download": "https://github.com/5esimforall/sidebar-layout/releases/download/v0.2.2/sidebar-layout-v0.2.2.zip",
+  "esmodules": [
+    "scripts/main.mjs"
+  ],
+  "styles": [
+    "styles/sidebar-layout.css"
+  ],
   "languages": [
-    {"lang": "en", "name": "English", "path": "lang/en.json"},
-    {"lang": "cn", "name": "简体中文", "path": "lang/cn.json"},
-    {"lang": "zh", "name": "中文", "path": "lang/cn.json"},
-    {"lang": "zh-CN", "name": "简体中文（zh-CN）", "path": "lang/cn.json"},
-    {"lang": "zh-Hans", "name": "简体中文（zh-Hans）", "path": "lang/cn.json"}
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    },
+    {
+      "lang": "cn",
+      "name": "简体中文",
+      "path": "lang/cn.json"
+    },
+    {
+      "lang": "zh",
+      "name": "中文",
+      "path": "lang/cn.json"
+    },
+    {
+      "lang": "zh-CN",
+      "name": "简体中文（zh-CN）",
+      "path": "lang/cn.json"
+    },
+    {
+      "lang": "zh-Hans",
+      "name": "简体中文（zh-Hans）",
+      "path": "lang/cn.json"
+    }
   ]
 }
