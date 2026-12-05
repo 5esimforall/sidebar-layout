@@ -195,7 +195,7 @@ const BaseApplicationV2 = /** @type {typeof foundry.applications.api.Application
 export class LayoutEditor extends BaseApplicationV2 {
   static DEFAULT_OPTIONS = {
     id: "sidebar-layout-editor",
-    classes: ["sidebar-layout-app"],
+    classes: ["sidebar-layout-app", "bifrost-theme"],
     tag: "div",
     window: {
       title: "SIDEBARLAYOUT.Editor.Title",
@@ -545,7 +545,7 @@ export class LayoutEditor extends BaseApplicationV2 {
       const btn = element(doc, "button", "sl-preview-btn");
       btn.type = "button";
       btn.dataset.previewKey = key;
-      if (session.highlightedSlot === key) btn.classList.add("is-active");
+      btn.setAttribute("aria-pressed", String(session.highlightedSlot === key));
 
       let icon = "";
       let label = "";
@@ -589,7 +589,7 @@ export class LayoutEditor extends BaseApplicationV2 {
     this.#session.highlightedSlot = key;
     for (const el of shell.querySelectorAll(".sl-preview-btn")) {
       const btn = /** @type {HTMLElement} */ (el);
-      btn.classList.toggle("is-active", btn.dataset.previewKey === key);
+      btn.setAttribute("aria-pressed", String(btn.dataset.previewKey === key));
     }
     const target = [...shell.querySelectorAll(".sl-slot")].find(
       node => /** @type {HTMLElement} */ (node).dataset.slotKey === key
@@ -762,7 +762,6 @@ export class LayoutEditor extends BaseApplicationV2 {
       row.dataset.slotKey = key;
       row.draggable = true;
       if (session.highlightedSlot === key) row.classList.add("is-highlighted");
-      if (isTab && session.selected.has(key)) row.classList.add("is-selected");
 
       const header = element(doc, "div", "sl-row sl-slot-header");
       /** @param {number} target */
@@ -870,7 +869,7 @@ export class LayoutEditor extends BaseApplicationV2 {
     grip.setAttribute("aria-hidden", "true");
     grip.append(glyph(doc, "fa-solid fa-grip-vertical"));
 
-    const avatarBtn = element(doc, "button", `sl-group-avatar${isIconOpen ? " is-open" : ""}`);
+    const avatarBtn = element(doc, "button", "sl-group-avatar");
     avatarBtn.type = "button";
     avatarBtn.dataset.focusKey = pickerToggleKey;
     avatarBtn.setAttribute("aria-label", l("SIDEBARLAYOUT.Editor.PickIcon"));
@@ -1079,7 +1078,7 @@ export class LayoutEditor extends BaseApplicationV2 {
     }, {
       icon: isOpen ? "fa-solid fa-minus" : "fa-solid fa-plus",
       textLabel: l("SIDEBARLAYOUT.Editor.AddMember"),
-      className: `sl-btn-compact sl-btn-ghost sl-add-member-toggle${isOpen ? " is-open" : ""}`
+      className: "sl-btn-compact sl-btn-ghost sl-add-member-toggle"
     });
     toggleBtn.setAttribute("aria-expanded", String(isOpen));
     wrap.append(toggleBtn);

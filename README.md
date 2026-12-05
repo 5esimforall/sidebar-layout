@@ -10,9 +10,9 @@
 - `module/scripts/layout.mjs`：存储布局归一化、当前入口解析与草稿编辑的纯逻辑。
 - `module/scripts/sidebar.mjs`、`actions.mjs`：原生按钮登记、导航重排、分组状态同步与动作转发。
 - `module/scripts/editor.mjs`：ApplicationV2 布局编辑器；`main.mjs` 注册设置、菜单、快捷键、钩子与公开 API。
-- `module/styles/`、`module/lang/`：侧栏和编辑器样式、中英本地化。
-- `tests/`：布局逻辑、侧栏 DOM 和编辑器交互的回归测试。
-- `tools/`：打包与本地化检查；`dist/` 保存打包输出，不纳入版本管理。
+- `module/styles/`、`module/lang/`：侧栏和编辑器样式、中英本地化；`module/styles/shared/theme.css` 是从同级 `bifrost` 同步生成的共享灰紫主题。
+- `tests/`：布局逻辑、侧栏 DOM、编辑器交互与样式约束的回归测试。
+- `tools/`：打包、本地化检查与共享主题同步（`sync-shared.mjs`）；`dist/` 保存打包输出，不纳入版本管理。
 
 ## 开发与验证
 
@@ -24,7 +24,7 @@ npm test
 npm run check
 ```
 
-`npm test` 运行纯逻辑测试与 jsdom 夹具；`npm run check` 检查中英本地化键覆盖、键集一致性、脚本语法与 `tsc --noEmit` 类型检查。
+`npm test` 运行纯逻辑测试与 jsdom 夹具；`npm run check` 校验共享主题与同级 `bifrost` 零漂移（缺少 `bifrost` 检出时跳过），并检查中英本地化键覆盖、键集一致性、脚本语法与 `tsc --noEmit` 类型检查；`npm run sync:shared` 重新生成共享主题。
 
 界面变更在隔离的 Foundry V13 实例中验证。从工作区根目录运行下列命令，把 `my-test-world` 换成测试世界 id。启动器将 `module/` 链接到隔离数据目录，并使用独立的世界副本和端口。
 

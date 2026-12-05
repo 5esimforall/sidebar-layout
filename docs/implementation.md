@@ -38,11 +38,12 @@ projects/sidebar-layout/
       editor.mjs      LayoutEditor（ApplicationV2）
       main.mjs        设置、菜单、快捷键、钩子与公开 API
     styles/sidebar-layout.css
+    styles/shared/theme.css  Bifrost 共享灰紫主题（由 tools/sync-shared.mjs 生成）
     lang/en.json  lang/cn.json
   tests/
-    layout.test.mjs  sidebar.test.mjs  editor.test.mjs
+    layout.test.mjs  sidebar.test.mjs  editor.test.mjs  style.test.mjs
   tools/
-    package.mjs  check-lang.mjs
+    package.mjs  check-lang.mjs  sync-shared.mjs
 ```
 
 `module.json`：id `sidebar-layout`，标题 `Sidebar Layout · 侧栏布局`，版本 `0.2.0`，
@@ -260,7 +261,9 @@ projects/sidebar-layout/
 - 实时侧栏：分组按钮右下角提供柔和直角徽标（激活/悬停时转为主题暖琥珀色），动作按钮右下角附带 4px 暖色圆点提示；悬停分组显示成员摘要（`data-tooltip`）。
 - 子标签栏：采用暗色半透明表面配暖色底边框与轻微渐变；组内 `<li>` 设 `position: relative` 确保提示点正确定位；`28×28` 成员图标按钮激活时显示暖琥珀色背景与底线高亮；右侧通过 `[data-active-label]::after` 自动展示当前分组与激活标签名，无任何合成 DOM 子节点。
 - 侧栏折叠时子标签栏不可见；`.sidebar-layout-hidden` 及其内容不显示。
-- 编辑器样式全部限定在 `#sidebar-layout-editor` 下，适配 Foundry 深色及浅色（`body.theme-light`）主题标记；窄宽度下通过 `@container` 规则在 `≤600px` 隐藏预览轨、在 `≤520px` 纵向堆叠。
+- 以上实时侧栏规则沿用 Foundry 自身的配色变量，不加载共享主题令牌。
+- 编辑器窗口与工作区其他模组共用 Bifrost 的 `theme.css`（见 [Bifrost 界面主题](../../bifrost/README.md#界面主题)）。`pnpm run sync:shared` 把它同步到 `module/styles/shared/theme.css`，清单在 `sidebar-layout.css` 之前加载；窗口根节点添加 `bifrost-theme`，由共享主题绘制外框、标题栏、原生控件，并按所在宿主的 `--color-scheme` 跟随浅色或深色界面，无需单独的浅色规则。
+- 编辑器样式全部限定在 `#sidebar-layout-editor` 下，颜色只取 `--bf-*` 令牌：生效提示、动作入口与模组标签、移除悬停分别使用 `--bf-success`、`--bf-info`、`--bf-danger` 的文字色、12% 浅底与 45% 描边；分组、选中与拖放提示使用 `--bf-accent` 与 `--bf-selected`。按钮元素重置以 `:where()` 保持低权重，让组件类自行决定颜色。预览轨按钮的定位态由 `aria-pressed` 表达，图标抽屉与加入成员开关由 `aria-expanded` 表达，标签行的选中态直接跟随其复选框；键盘焦点使用 `--bf-focus` 轮廓（预览轨按钮内缩）。窄宽度下通过 `@container` 规则在 `≤600px` 隐藏预览轨、在 `≤520px` 纵向堆叠。
 
 ## 10. 测试要求
 
@@ -277,12 +280,13 @@ projects/sidebar-layout/
 | `layout.test.mjs` | 非法输入与未知版本返回 `null`；非法键与图标被清理；跨槽位、分组、收起去重；重复分组 id 加后缀；`tab:settings` 不能收起；未安置标签按前邻、后邻、末尾三种情况插入；不可用入口与空分组被跳过；GM 专属标签缺席时跳过；来源优先级 `user > world > native`；每个编辑操作的结果与错误 |
 | `sidebar.test.mjs` | 原生布局应用后 DOM 与登记时一致；应用两次结果相同；收起标签仍在 DOM 中且 `changeTab` 不抛错；分组左键激活上次使用成员、组内再次点击收起与展开、右键弹出；子标签栏只在组内标签激活时显示；聊天提示点相邻选择器仍然命中，且分组按钮同步提示点；动作按钮触发原生按钮并经过捕获拦截器；原生按钮缺失时不渲染该动作；新增模组标签在原生位置出现；激活标签被收起时切换到第一个可见标签 |
 | `editor.test.mjs` | 打开时草稿等于当前生效布局；按钮完成排序、收起、显示、合并、移出、解散、重命名；设置标签的收起按钮禁用；保存写入 `layout`；GM 才显示“设为世界默认”并写入 `defaultLayout`；“跟随世界默认”写入 `{}`；关闭未保存时侧栏恢复生效布局 |
+| `style.test.mjs` | 清单先加载共享主题且编辑器带 `bifrost-theme`；实时侧栏规则不读 `--bf-*`；编辑器规则无字面颜色、本地调色变量、Foundry 调色变量或分主题规则；焦点轮廓、`aria-pressed` / `aria-expanded` 状态与字号阶梯 |
 
-`npm run check`：`tools/check-lang.mjs` 检查脚本中使用的本地化键在 en 与 cn 中都存在且两份键集一致，并对全部脚本执行 `node --check`。
+`npm run check`：`tools/sync-shared.mjs --check` 校验共享主题与同级 `bifrost` 零漂移（缺少 `bifrost` 检出时跳过）；`tools/check-lang.mjs` 检查脚本中使用的本地化键在 en 与 cn 中都存在且两份键集一致，并对全部脚本执行 `node --check`。
 
 ## 11. 验证与打包
 
-- `npm test`（48 项）与 `npm run check` 通过；夹具按第 10 节复现 13.351 的侧栏结构。
+- `npm test`（53 项）与 `npm run check` 通过；夹具按第 10 节复现 13.351 的侧栏结构。
 - 实机验证使用工作区的 `tools/fvtt-dev.mjs --link sidebar-layout` 启动隔离实例，检查 GM 与玩家视角、Slow Insert 等模组标签、聊天提示点、弹出窗口、键盘操作和预览恢复。
 - `npm run package` 输出 `dist/sidebar-layout-v<version>.zip`，压缩包顶层为 `sidebar-layout/`。
 
