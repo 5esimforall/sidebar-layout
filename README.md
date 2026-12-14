@@ -19,12 +19,12 @@
 在项目目录运行：
 
 ```sh
-npm ci
-npm test
-npm run check
+pnpm install --frozen-lockfile
+pnpm test
+pnpm run check
 ```
 
-`npm test` 运行纯逻辑测试与 jsdom 夹具；`npm run check` 校验共享主题与同级 `bifrost` 零漂移（缺少 `bifrost` 检出时跳过），并检查中英本地化键覆盖、键集一致性、脚本语法与 `tsc --noEmit` 类型检查；`npm run sync:shared` 重新生成共享主题。
+`pnpm test` 运行纯逻辑测试与 jsdom 夹具；`pnpm run check` 校验共享主题与同级 `bifrost` 零漂移（缺少 `bifrost` 检出时跳过），并检查中英本地化键覆盖、键集一致性、脚本语法与 `tsc --noEmit` 类型检查；`pnpm run sync:shared` 重新生成共享主题。
 
 界面变更在隔离的 Foundry V13 实例中验证。从工作区根目录运行下列命令，把 `my-test-world` 换成测试世界 id。启动器将 `module/` 链接到隔离数据目录，并使用独立的世界副本和端口。
 
@@ -37,7 +37,7 @@ node tools/fvtt-dev.mjs --link sidebar-layout --world my-test-world
 ## 打包与部署
 
 ```sh
-npm run package
+pnpm run package
 ```
 
 该命令需要 `zip`，输出 `dist/sidebar-layout-v<version>.zip`。压缩包顶层为 `sidebar-layout/`，只包含可安装的模组文件。
